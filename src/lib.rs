@@ -1,3 +1,4 @@
+
 use anchor_lang::prelude::*;
 use anchor_spl::associated_token::AssociatedToken;
 use anchor_spl::token_2022::spl_token_2022::{
@@ -5,10 +6,10 @@ use anchor_spl::token_2022::spl_token_2022::{
     state::Mint as Mint2022,
 };
 use anchor_spl::token_interface::{
-    self, BurnChecked, Interface, Mint, MintToChecked, TokenAccount, TokenInterface, TransferChecked,
+    self, Burn, Mint, MintTo, TokenAccount, TokenInterface, TransferChecked,
 };
 
-declare_id!("F9ZGujtEe5iCdR4mRhPBkVxnPSiHSM2gRMvBmdywg8i1");
+declare_id!("EW15jESrC6Ka7oFqNjQwZee53Y8RXCsdd6KybgopA3Av");
 
 const LP_DECIMALS: u8 = 9;
 const MAX_FEE_BPS: u16 = 10_000;
@@ -20,7 +21,10 @@ const MAX_SYMBOL_LEN: usize = 10;
 pub mod max_dex {
     use super::*;
 
-    pub fn initialize_config(ctx: Context<InitializeConfig>, protocol_fee_share_bps: u16) -> Result<()> {
+    pub fn initialize_config(
+        ctx: Context<InitializeConfig>,
+        protocol_fee_share_bps: u16,
+    ) -> Result<()> {
         require!(protocol_fee_share_bps <= MAX_FEE_BPS, DexError::InvalidFee);
 
         let config = &mut ctx.accounts.config;
@@ -51,17 +55,16 @@ pub mod max_dex {
         token_info.bump = ctx.bumps.token_info;
 
         if initial_supply > 0 {
-            token_interface::mint_to_checked(
+            token_interface::mint_to(
                 CpiContext::new(
                     ctx.accounts.token_program.to_account_info(),
-                    MintToChecked {
+                    MintTo {
                         mint: ctx.accounts.mint.to_account_info(),
                         to: ctx.accounts.authority_token_account.to_account_info(),
                         authority: ctx.accounts.authority.to_account_info(),
                     },
                 ),
                 initial_supply,
-                decimals,
             )?;
         }
         Ok(())
@@ -160,10 +163,10 @@ pub mod max_dex {
         let pool_key = ctx.accounts.pool.key();
         let authority_bump = ctx.accounts.pool.authority_bump;
         let signer: &[&[&[u8]]] = &[&[b"pool_authority", pool_key.as_ref(), &[authority_bump]]];
-        token_interface::mint_to_checked(
+        token_interface::mint_to(
             CpiContext::new_with_signer(
                 ctx.accounts.token_program_lp.to_account_info(),
-                MintToChecked {
+                MintTo {
                     mint: ctx.accounts.lp_mint.to_account_info(),
                     to: ctx.accounts.user_lp.to_account_info(),
                     authority: ctx.accounts.pool_authority.to_account_info(),
@@ -171,13 +174,21 @@ pub mod max_dex {
                 signer,
             ),
             lp_to_user,
-            LP_DECIMALS,
         )?;
 
         let pool = &mut ctx.accounts.pool;
-        pool.reserve_a = pool.reserve_a.checked_add(amount_a).ok_or(DexError::MathOverflow)?;
-        pool.reserve_b = pool.reserve_b.checked_add(amount_b).ok_or(DexError::MathOverflow)?;
-        pool.lp_supply = pool.lp_supply.checked_add(lp_total).ok_or(DexError::MathOverflow)?;
+        pool.reserve_a = pool
+            .reserve_a
+            .checked_add(amount_a)
+            .ok_or(DexError::MathOverflow)?;
+        pool.reserve_b = pool
+            .reserve_b
+            .checked_add(amount_b)
+            .ok_or(DexError::MathOverflow)?;
+        pool.lp_supply = pool
+            .lp_supply
+            .checked_add(lp_total)
+            .ok_or(DexError::MathOverflow)?;
         Ok(())
     }
 
@@ -195,17 +206,16 @@ pub mod max_dex {
         let amount_b = pro_rata(lp_amount, pool.reserve_b, pool.lp_supply)?;
         require!(amount_a >= min_a && amount_b >= min_b, DexError::Slippage);
 
-        token_interface::burn_checked(
+        token_interface::burn(
             CpiContext::new(
                 ctx.accounts.token_program_lp.to_account_info(),
-                BurnChecked {
+                Burn {
                     mint: ctx.accounts.lp_mint.to_account_info(),
                     from: ctx.accounts.user_lp.to_account_info(),
                     authority: ctx.accounts.user.to_account_info(),
                 },
             ),
             lp_amount,
-            LP_DECIMALS,
         )?;
 
         let pool_key = ctx.accounts.pool.key();
@@ -253,13 +263,15 @@ pub mod max_dex {
         } else {
             (pool.reserve_b, pool.reserve_a)
         };
-        require!(reserve_in > 0 && reserve_out > 0, DexError::InsufficientLiquidity);
+        require!(
+            reserve_in > 0 && reserve_out > 0,
+            DexError::InsufficientLiquidity
+        );
 
         let fee_amount = amount_in as u128 * pool.fee_bps as u128 / 10_000;
-        let protocol_fee = u64::try_from(
-            fee_amount * pool.protocol_fee_share_bps as u128 / 10_000,
-        )
-        .map_err(|_| error!(DexError::MathOverflow))?;
+        let protocol_fee =
+            u64::try_from(fee_amount * pool.protocol_fee_share_bps as u128 / 10_000)
+                .map_err(|_| error!(DexError::MathOverflow))?;
         let in_after_fee = amount_in as u128 - fee_amount;
         let numerator = in_after_fee
             .checked_mul(reserve_out as u128)
@@ -402,7 +414,12 @@ fn transfer_tokens<'info>(
     token_interface::transfer_checked(
         CpiContext::new_with_signer(
             token_program,
-            TransferChecked { from, mint, to, authority },
+            TransferChecked {
+                from,
+                mint,
+                to,
+                authority,
+            },
             signer,
         ),
         amount,
