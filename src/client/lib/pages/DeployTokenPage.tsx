@@ -3,6 +3,8 @@ import { useAppContext } from '../../context/AppContext';
 import { MaxDexClient } from '../maxDexClient';
 import { Connection } from '@solana/web3.js';
 
+const PROTOCOL_FEE_SHARE_BPS = 0;
+
 const DeployTokenPage: React.FC = () => {
   const { wallet, deployedTokens, setDeployedTokens, dexClient, setDexClient } = useAppContext();
   const [tokenName, setTokenName] = useState('MAX TOKEN');
@@ -74,7 +76,7 @@ const DeployTokenPage: React.FC = () => {
       );
       const client = new MaxDexClient(connection, wallet);
       
-      await client.initializeDex();
+      await client.initializeConfig(PROTOCOL_FEE_SHARE_BPS);
       setDexClient(client);
       setStatus('DEX INITIALIZED READY TO DEPLOY TOKEN');
       return true;
@@ -108,14 +110,9 @@ const DeployTokenPage: React.FC = () => {
       }
 
       setStatus('DEPLOYING TOKEN VIA MAX DEX PROGRAM...');
-      const mintAddress = await client.deployToken(tokenName, tokenSymbol, tokenDecimals);
-      
       const initialSupply = tokenSupply * Math.pow(10, tokenDecimals);
-      setStatus('MINTING INITIAL SUPPLY...');
-      await client.mintTokens(mintAddress, initialSupply);
-
-      const metadataAddress = await client.getTokenMetadataAddress(mintAddress);
-      const metadata = await client.program.account.tokenMetadata.fetch(metadataAddress) as any;
+      const mintAddress = await client.deployToken(tokenName, tokenSymbol, tokenDecimals, initialSupply);
+      const tokenInfoAddress = client.getTokenInfoAddress(mintAddress);
 
       const newTokens = [
         ...deployedTokens,
@@ -125,8 +122,8 @@ const DeployTokenPage: React.FC = () => {
           symbol: tokenSymbol,
           decimals: tokenDecimals,
           totalSupply: tokenSupply,
-          circulatingSupply: (metadata.circulatingSupply as any).toString(),
-          metadataAddress: metadataAddress.toString(),
+          circulatingSupply: initialSupply.toString(),
+          metadataAddress: tokenInfoAddress.toString(),
           network: selectedNetwork,
           standard: selectedTokenStandard,
           logo: tokenLogo,
@@ -138,7 +135,7 @@ const DeployTokenPage: React.FC = () => {
       setStatus(
         `TOKEN DEPLOYED VIA MAX DEX\n` +
         `MINT: ${mintAddress.toString()}\n` +
-        `METADATA: ${metadataAddress.toString()}\n` +
+        `TOKEN INFO: ${tokenInfoAddress.toString()}\n` +
         `SUPPLY: ${tokenSupply.toLocaleString()} ${tokenSymbol}\n` +
         `NETWORK: ${selectedNetwork.toUpperCase()}\n` +
         `VIEW TOKEN ON EXPLORER: https://explorer.solana.com/address/${mintAddress.toString()}?cluster=${selectedNetwork}`
