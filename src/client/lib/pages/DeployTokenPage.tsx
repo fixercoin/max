@@ -348,7 +348,8 @@ const DeployTokenPage: React.FC = () => {
               <div className="deployment-info-section">
                 <div className="info-text">
                   <strong>DEPLOYMENT INFO</strong><br />
-                  FEE: 0.05 SOL -
+                  NETWORK: SOLANA DEVNET (TEST ONLY) -
+                  FEE: 0.05 DEVNET SOL -
                   TIME: 30 SECONDS -
                   INCLUDES METADATA -
                   VERIFIED BY MAX DEX
@@ -384,7 +385,7 @@ const DeployTokenPage: React.FC = () => {
               </div>
               <div className="info-row">
                 <span className="info-label">ESTIMATED COST</span>
-                <span className="info-value">0.05 SOL</span>
+                <span className="info-value">0.05 DEVNET SOL</span>
               </div>
             </div>
           </div>
