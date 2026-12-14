@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { PublicKey } from '@solana/web3.js';
+import { sortMints } from '../maxDexClient';
 import { saveTransaction, getExplorerUrl } from '../transactionUtils';
 
 const LiquidityPoolsPage: React.FC = () => {
@@ -106,18 +107,19 @@ const LiquidityPoolsPage: React.FC = () => {
       }
 
       setPoolStatus('CREATING POOL ON MAX DEX...');
-      const poolAddress = await dexClient.createPool(tokenAPubkey, tokenBPubkey, feeBps);
+      const [mintA, mintB] = sortMints(tokenAPubkey, tokenBPubkey);
+      const poolAddress = await dexClient.createPool(mintA, mintB, feeBps);
 
-      const tokenAData = deployedTokens.find((t) => t.mint === tokenAMint);
-      const tokenBData = deployedTokens.find((t) => t.mint === tokenBMint);
-      const symbolA = tokenAData ? tokenAData.symbol : tokenAMint.slice(0, 6);
-      const symbolB = tokenBData ? tokenBData.symbol : tokenBMint.slice(0, 6);
+      const tokenAData = deployedTokens.find((t) => t.mint === mintA.toString());
+      const tokenBData = deployedTokens.find((t) => t.mint === mintB.toString());
+      const symbolA = tokenAData ? tokenAData.symbol : mintA.toString().slice(0, 6);
+      const symbolB = tokenBData ? tokenBData.symbol : mintB.toString().slice(0, 6);
 
       const newPools = [
         ...pools,
         {
-          tokenA: tokenAMint,
-          tokenB: tokenBMint,
+          tokenA: mintA.toString(),
+          tokenB: mintB.toString(),
           symbolA,
           symbolB,
           fee: feeBps,
