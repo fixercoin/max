@@ -1,6 +1,7 @@
 import * as anchor from "@coral-xyz/anchor";
 import { Program } from "@coral-xyz/anchor";
-import { PublicKey, Keypair, Connection, SystemProgram, SYSVAR_RENT_PUBKEY } from "@solana/web3.js";
+import { PublicKey, Keypair, Connection, SystemProgram, SYSVAR_RENT_PUBKEY, Transaction, VersionedTransaction } from "@solana/web3.js";
+import bs58 from "bs58";
 import {
   TOKEN_PROGRAM_ID,
   TOKEN_2022_PROGRAM_ID,
@@ -71,19 +72,34 @@ export class MaxDexClient {
   private normalizeWallet(wallet: any): any {
     if (!wallet) throw new Error('Wallet is required');
 
-    if (wallet.signTransaction && wallet.publicKey) {
-      return wallet;
-    }
+    const rawKey = wallet.publicKey ?? wallet.provider?.publicKey;
+    if (!rawKey) throw new Error('Wallet public key is missing');
+    const publicKey = new PublicKey(rawKey.toString());
+    const signer = wallet.provider?.signTransaction ? wallet.provider : wallet;
 
-    if (wallet.provider && wallet.provider.signTransaction && wallet.provider.publicKey) {
-      return wallet.provider;
-    }
+    const signTransaction = async (tx: any) => {
+      const result = await signer.signTransaction(tx);
+      if (result && typeof result.serialize === 'function') return result;
+      if (result?.signedTransaction) {
+        const bytes = Buffer.from(result.signedTransaction, 'base64');
+        return 'version' in tx ? VersionedTransaction.deserialize(bytes) : Transaction.from(bytes);
+      }
+      if (result?.signature && typeof tx.addSignature === 'function') {
+        tx.addSignature(publicKey, Buffer.from(bs58.decode(result.signature)));
+        return tx;
+      }
+      throw new Error('Wallet did not return a signed transaction');
+    };
 
-    if (typeof wallet.publicKey === 'string') {
-      wallet.publicKey = new PublicKey(wallet.publicKey);
-    }
-
-    return wallet;
+    return {
+      publicKey,
+      signTransaction,
+      signAllTransactions: async (txs: any[]) => {
+        const out = [];
+        for (const t of txs) out.push(await signTransaction(t));
+        return out;
+      },
+    };
   }
 
   getConnection(): Connection {

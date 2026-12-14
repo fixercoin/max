@@ -78,7 +78,10 @@ class FixoriumWalletConnector {
         if (data.type === 'TRANSACTION_SIGNED') {
           const pending = this.pendingRequests.get(data.requestId);
           if (pending) {
-            pending.resolve({ signature: data.payload?.signature });
+            pending.resolve({
+              signature: data.payload?.signature,
+              signedTransaction: data.payload?.signedTransaction,
+            });
             this.pendingRequests.delete(data.requestId);
             this.closePopup();
           }
@@ -171,7 +174,7 @@ class FixoriumWalletConnector {
     });
   }
 
-  async signTransaction(transaction: any): Promise<{ signature: string }> {
+  async signTransaction(transaction: any): Promise<{ signature?: string; signedTransaction?: string }> {
     if (!this.isConnected || !this.publicKey) {
       throw new Error('Wallet not connected');
     }
@@ -179,9 +182,20 @@ class FixoriumWalletConnector {
     return new Promise((resolve, reject) => {
       const requestId = 'tx_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
 
-      const transactionBase64 = typeof transaction === 'string' 
-        ? transaction 
-        : btoa(JSON.stringify(transaction));
+      let transactionBase64: string;
+      if (typeof transaction === 'string') {
+        transactionBase64 = transaction;
+      } else if (typeof transaction?.serialize === 'function') {
+        const bytes: Uint8Array = 'version' in transaction
+          ? transaction.serialize()
+          : transaction.serialize({ requireAllSignatures: false, verifySignatures: false });
+        let bin = '';
+        bytes.forEach((b) => (bin += String.fromCharCode(b)));
+        transactionBase64 = btoa(bin);
+      } else {
+        reject(new Error('Unsupported transaction type'));
+        return;
+      }
 
       this.pendingRequests.set(requestId, { resolve, reject });
 
