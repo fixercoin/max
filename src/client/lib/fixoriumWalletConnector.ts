@@ -75,7 +75,8 @@ class FixoriumWalletConnector {
         extensionId: FIXORIUM_EXTENSION_ID,
         payload: {
           appOrigin: window.location.origin,
-          appName: 'MAX DEX',
+          appName: 'MAX',
+          appIcon: `${window.location.origin}/logo.svg`,
           platform: 'web',
           extensionId: FIXORIUM_EXTENSION_ID
         },
