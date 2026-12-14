@@ -285,7 +285,7 @@ const LiquidityPoolsPage: React.FC = () => {
       const poolPubkey = new PublicKey(selectedPool.poolAddress);
       const userPubkey = new PublicKey(wallet.publicKey);
 
-      const poolAccount = await dexClient.program.account.poolAccount.fetch(poolPubkey) as any;
+      const poolAccount = await dexClient.program.account.pool.fetch(poolPubkey) as any;
       const lpMint = poolAccount.lpMint as any;
 
       const rawLpAmount = lpAmount * Math.pow(10, 9);

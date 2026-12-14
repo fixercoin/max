@@ -338,15 +338,13 @@ const SwapRouterPage: React.FC = () => {
 
       setSwapStatus('⏳ CONFIRMING TRANSACTION...');
 
-      const updatedPool = await dexClient.program.account.poolAccount.fetch(poolPubkey);
+      const updatedPool = await dexClient.program.account.pool.fetch(poolPubkey);
       const updatedPools = pools.map(p =>
         p.poolAddress === selectedPool.poolAddress
           ? {
               ...p,
               reserveA: updatedPool.reserveA,
-              reserveB: updatedPool.reserveB,
-              totalVolume: updatedPool.totalVolume,
-              totalFeesCollected: updatedPool.totalFeesCollected
+              reserveB: updatedPool.reserveB
             }
           : p
       );
