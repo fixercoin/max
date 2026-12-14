@@ -4,7 +4,7 @@ import { PublicKey, Keypair, Connection } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, getAssociatedTokenAddress, getAccount, createAssociatedTokenAccountInstruction } from "@solana/spl-token";
 import idl from '../../idl.json';
 
-export const DEX_PROGRAM_ID = new PublicKey("36qH8uWkekoCa8qzFcBCkmZqUr9Y9JzFgtwct7RsJrTk");
+export const DEX_PROGRAM_ID = new PublicKey("G1A5GRXGzLNnfRB7M3XggYdUoFJqFQ81c1tanwqW5zRU");
 
 export class MaxDexClient {
   program: Program;
@@ -30,7 +30,7 @@ export class MaxDexClient {
       commitment: 'confirmed'
     });
     anchor.setProvider(this.provider);
-    this.program = new Program(idl as any, DEX_PROGRAM_ID, this.provider);
+    this.program = new Program(idl as any, this.provider);
   }
 
   private normalizeWallet(wallet: any): any {

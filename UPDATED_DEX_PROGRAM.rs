@@ -1,7 +1,7 @@
 use anchor_lang::prelude::*;
 use anchor_spl::token::{self, Mint, Token, TokenAccount, MintTo, Burn, Transfer, InitializeMint};
 
-declare_id!("36qH8uWkekoCa8qzFcBCkmZqUr9Y9JzFgtwct7RsJrTk");
+declare_id!("G1A5GRXGzLNnfRB7M3XggYdUoFJqFQ81c1tanwqW5zRU");
 
 const FIXED_SUPPLY: u64 = 1_000_000_000;
 const AUTO_BURN_DAYS: i64 = 730;
