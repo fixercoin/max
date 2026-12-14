@@ -12,10 +12,10 @@ const DeployTokenPage: React.FC = () => {
   const [tokenDecimals, setTokenDecimals] = useState(6);
   const [tokenSupply, setTokenSupply] = useState(100000000);
   const [tokenLogo, setTokenLogo] = useState<string | null>(null);
-  const [status, setStatus] = useState('READY SOLANA MAINNET');
+  const [status, setStatus] = useState('READY SOLANA DEVNET');
 
   const [selectedPreset, setSelectedPreset] = useState<string>('custom');
-  const [selectedNetwork, setSelectedNetwork] = useState<string>('mainnet-beta');
+  const [selectedNetwork, setSelectedNetwork] = useState<string>('devnet');
   const [selectedTokenStandard, setSelectedTokenStandard] = useState<string>('spl');
   const [selectedMintAuthority, setSelectedMintAuthority] = useState<string>('wallet');
   const [showSettings, setShowSettings] = useState(false);
@@ -72,10 +72,7 @@ const DeployTokenPage: React.FC = () => {
     try {
       let client = dexClient;
       if (!client) {
-        const connection = new Connection(selectedNetwork === 'devnet'
-          ? 'https://api.devnet.solana.com'
-          : 'https://api.mainnet-beta.solana.com'
-        );
+        const connection = new Connection('https://api.devnet.solana.com');
         client = new MaxDexClient(connection, wallet);
         setStatus('INITIALIZING DEX...');
         try {
@@ -217,7 +214,6 @@ const DeployTokenPage: React.FC = () => {
                       onChange={(e) => setSelectedNetwork(e.target.value)}
                     >
                       <option value="devnet">DEVNET TEST</option>
-                      <option value="mainnet-beta">MAINNET PRODUCTION</option>
                     </select>
                   </div>
 
