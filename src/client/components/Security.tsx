@@ -28,7 +28,7 @@ export const Security: React.FC = () => {
   const [selectedTab, setSelectedTab] = useState<'program' | 'tokens'>('program');
   const [programStatus, setProgramStatus] = useState<ProgramStatus>({
     verificationStatus: 'unverified',
-    onChainHash: '36qH8uWkekoCa8qzFcBCkmZqUr9Y9JzFgtwct7RsJrTk',
+    onChainHash: 'G1A5GRXGzLNnfRB7M3XggYdUoFJqFQ81c1tanwqW5zRU',
     executableHash: '',
     lastVerified: '',
     signer: 'MAX DEX Authority',
