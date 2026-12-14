@@ -1,17 +1,52 @@
 import * as anchor from "@coral-xyz/anchor";
 import { Program } from "@coral-xyz/anchor";
-import { PublicKey, Keypair, Connection } from "@solana/web3.js";
-import { TOKEN_PROGRAM_ID, getAssociatedTokenAddress, getAccount, createAssociatedTokenAccountInstruction } from "@solana/spl-token";
+import { PublicKey, Keypair, Connection, SystemProgram, SYSVAR_RENT_PUBKEY } from "@solana/web3.js";
+import {
+  TOKEN_PROGRAM_ID,
+  TOKEN_2022_PROGRAM_ID,
+  ASSOCIATED_TOKEN_PROGRAM_ID,
+  getAssociatedTokenAddressSync,
+  getAccount,
+  createAssociatedTokenAccountInstruction,
+} from "@solana/spl-token";
 import idl from '../../idl.json';
 
-export const DEX_PROGRAM_ID = new PublicKey("36qH8uWkekoCa8qzFcBCkmZqUr9Y9JzFgtwct7RsJrTk");
+export const DEX_PROGRAM_ID = new PublicKey("G1A5GRXGzLNnfRB7M3XggYdUoFJqFQ81c1tanwqW5zRU");
+
+const SEED_CONFIG = Buffer.from("config");
+const SEED_POOL = Buffer.from("pool");
+const SEED_POOL_AUTHORITY = Buffer.from("pool_authority");
+const SEED_VAULT_A = Buffer.from("vault_a");
+const SEED_VAULT_B = Buffer.from("vault_b");
+const SEED_LP_MINT = Buffer.from("lp_mint");
+const SEED_TOKEN_INFO = Buffer.from("token_info");
+
+export function sortMints(a: PublicKey, b: PublicKey): [PublicKey, PublicKey] {
+  return Buffer.compare(a.toBuffer(), b.toBuffer()) < 0 ? [a, b] : [b, a];
+}
+
+export function getConfigAddress(): PublicKey {
+  return PublicKey.findProgramAddressSync([SEED_CONFIG], DEX_PROGRAM_ID)[0];
+}
+
+export function getPoolAddressFor(mintA: PublicKey, mintB: PublicKey): PublicKey {
+  const [a, b] = sortMints(mintA, mintB);
+  return PublicKey.findProgramAddressSync([SEED_POOL, a.toBuffer(), b.toBuffer()], DEX_PROGRAM_ID)[0];
+}
+
+export function getPoolAuthorityAddress(pool: PublicKey): PublicKey {
+  return PublicKey.findProgramAddressSync([SEED_POOL_AUTHORITY, pool.toBuffer()], DEX_PROGRAM_ID)[0];
+}
+
+export function getTokenInfoAddress(mint: PublicKey): PublicKey {
+  return PublicKey.findProgramAddressSync([SEED_TOKEN_INFO, mint.toBuffer()], DEX_PROGRAM_ID)[0];
+}
 
 export class MaxDexClient {
-  program: Program;
+  program: any;
   provider: anchor.AnchorProvider;
-  dexState: PublicKey | null = null;
   private lastTx: string = '';
-  private connection: Connection;
+  connection: Connection;
 
   constructor(connection: Connection, wallet: any) {
     this.connection = connection;
@@ -30,7 +65,7 @@ export class MaxDexClient {
       commitment: 'confirmed'
     });
     anchor.setProvider(this.provider);
-    this.program = new Program(idl as any, DEX_PROGRAM_ID, this.provider);
+    this.program = new Program(idl as any, this.provider);
   }
 
   private normalizeWallet(wallet: any): any {
@@ -68,89 +103,57 @@ export class MaxDexClient {
     }
   }
 
-  private async executeRpcWithTimeout<T>(
-    promise: Promise<T>,
+  private async executeRpcWithTimeout(
+    promise: Promise<string>,
     timeoutMs: number = 30000
-  ): Promise<T> {
+  ): Promise<string> {
     return Promise.race([
       promise,
-      new Promise<T>((_, reject) =>
+      new Promise<string>((_, reject) =>
         setTimeout(() => reject(new Error('RPC call timeout - network may be slow')), timeoutMs)
       )
     ]);
   }
 
-  async initializeDex(): Promise<string> {
-    const [dexState] = await PublicKey.findProgramAddress(
-      [Buffer.from("dex_state")],
-      DEX_PROGRAM_ID
-    );
-    this.dexState = dexState;
-
-    try {
-      const tx = await Promise.race([
-        this.program.methods
-          .initializeDex(this.provider.wallet.publicKey)
-          .accounts({
-            authority: this.provider.wallet.publicKey,
-            dexState: dexState,
-            systemProgram: anchor.web3.SystemProgram.programId,
-          })
-          .rpc(),
-        new Promise<string>((_, reject) =>
-          setTimeout(() => reject(new Error('RPC call timeout - network may be slow')), 30000)
-        )
-      ]);
-
-      // Confirm transaction with timeout
-      try {
-        await Promise.race([
-          this.connection.confirmTransaction(tx, 'confirmed'),
-          new Promise((_, reject) =>
-            setTimeout(() => reject(new Error('Confirmation timeout')), 30000)
-          )
-        ]);
-      } catch (e) {
-        console.warn('Transaction confirmation timeout, but may still succeed:', tx);
-      }
-
-      this.lastTx = tx;
-      return tx;
-    } catch (e: any) {
-      if (e.message?.includes('already in use')) {
-        throw e;
-      }
-      throw e;
-    }
+  private async getTokenProgramId(mint: PublicKey): Promise<PublicKey> {
+    const info = await this.connection.getAccountInfo(mint);
+    if (!info) throw new Error('Token mint does not exist');
+    return info.owner.equals(TOKEN_2022_PROGRAM_ID) ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
   }
 
-  async deployToken(name: string, symbol: string, decimals: number): Promise<PublicKey> {
-    if (!this.dexState) {
-      const [address] = await PublicKey.findProgramAddress(
-        [Buffer.from("dex_state")],
-        DEX_PROGRAM_ID
-      );
-      this.dexState = address;
-    }
-
-    const mintKeypair = Keypair.generate();
-    const [tokenMetadata] = await PublicKey.findProgramAddress(
-      [Buffer.from("token_metadata"), mintKeypair.publicKey.toBuffer()],
-      DEX_PROGRAM_ID
+  async initializeConfig(protocolFeeShareBps: number): Promise<string> {
+    const tx = await this.executeRpcWithTimeout(
+      this.program.methods
+        .initializeConfig(protocolFeeShareBps)
+        .accounts({
+          admin: this.provider.wallet.publicKey,
+          config: getConfigAddress(),
+          systemProgram: SystemProgram.programId,
+        } as any)
+        .rpc()
     );
+
+    await this.confirmTx(tx);
+    this.lastTx = tx;
+    return tx;
+  }
+
+  async deployToken(name: string, symbol: string, decimals: number, initialSupply: number): Promise<PublicKey> {
+    const authority = this.provider.wallet.publicKey;
+    const mintKeypair = Keypair.generate();
 
     const tx = await this.executeRpcWithTimeout(
       this.program.methods
-        .deployToken(name, symbol, decimals)
+        .deployToken(name, symbol, decimals, new anchor.BN(initialSupply))
         .accounts({
-          authority: this.provider.wallet.publicKey,
-          mint: mintKeypair.publicKey,
-          tokenMetadata: tokenMetadata,
-          dexState: this.dexState,
+          authority,
           tokenProgram: TOKEN_PROGRAM_ID,
-          systemProgram: anchor.web3.SystemProgram.programId,
-          rent: anchor.web3.SYSVAR_RENT_PUBKEY,
-        })
+          mint: mintKeypair.publicKey,
+          tokenInfo: getTokenInfoAddress(mintKeypair.publicKey),
+          authorityTokenAccount: getAssociatedTokenAddressSync(mintKeypair.publicKey, authority, false, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID),
+          associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+          systemProgram: SystemProgram.programId,
+        } as any)
         .signers([mintKeypair])
         .rpc()
     );
@@ -160,29 +163,8 @@ export class MaxDexClient {
     return mintKeypair.publicKey;
   }
 
-  async mintTokens(mint: PublicKey, amount: number): Promise<string> {
-    const tokenAccount = await getAssociatedTokenAddress(mint, this.provider.wallet.publicKey);
-    const [tokenMetadata] = await PublicKey.findProgramAddress(
-      [Buffer.from("token_metadata"), mint.toBuffer()],
-      DEX_PROGRAM_ID
-    );
-
-    const tx = await this.executeRpcWithTimeout(
-      this.program.methods
-        .mintTokens(new anchor.BN(amount))
-        .accounts({
-          authority: this.provider.wallet.publicKey,
-          mint: mint,
-          tokenAccount: tokenAccount,
-          tokenMetadata: tokenMetadata,
-          tokenProgram: TOKEN_PROGRAM_ID,
-        })
-        .rpc()
-    );
-
-    await this.confirmTx(tx);
-    this.lastTx = tx;
-    return tx;
+  async getTokenInfo(mint: PublicKey): Promise<any> {
+    return this.program.account.tokenInfo.fetch(getTokenInfoAddress(mint));
   }
 
   async createPool(tokenA: PublicKey, tokenB: PublicKey, feeBps: number): Promise<PublicKey> {
@@ -213,27 +195,10 @@ export class MaxDexClient {
       throw new Error('Pool for this token pair already exists');
     }
 
-    if (!this.dexState) {
-      const [address] = await PublicKey.findProgramAddress(
-        [Buffer.from("dex_state")],
-        DEX_PROGRAM_ID
-      );
-      this.dexState = address;
-    }
-
-    const [pool] = await PublicKey.findProgramAddress(
-      [Buffer.from("pool"), tokenA.toBuffer(), tokenB.toBuffer()],
-      DEX_PROGRAM_ID
-    );
-
-    const [poolAuthority] = await PublicKey.findProgramAddress(
-      [Buffer.from("pool_authority"), pool.toBuffer()],
-      DEX_PROGRAM_ID
-    );
-
-    const lpMintKeypair = Keypair.generate();
-    const tokenAVaultKeypair = Keypair.generate();
-    const tokenBVaultKeypair = Keypair.generate();
+    const [mintA, mintB] = sortMints(tokenA, tokenB);
+    const pool = getPoolAddressFor(mintA, mintB);
+    const tokenProgramA = await this.getTokenProgramId(mintA);
+    const tokenProgramB = await this.getTokenProgramId(mintB);
 
     try {
       const tx = await this.executeRpcWithTimeout(
@@ -241,19 +206,19 @@ export class MaxDexClient {
           .createPool(feeBps)
           .accounts({
             authority: this.provider.wallet.publicKey,
-            pool: pool,
-            tokenA: tokenA,
-            tokenB: tokenB,
-            tokenAVault: tokenAVaultKeypair.publicKey,
-            tokenBVault: tokenBVaultKeypair.publicKey,
-            lpMint: lpMintKeypair.publicKey,
-            poolAuthority: poolAuthority,
-            dexState: this.dexState,
-            tokenProgram: TOKEN_PROGRAM_ID,
-            systemProgram: anchor.web3.SystemProgram.programId,
-            rent: anchor.web3.SYSVAR_RENT_PUBKEY,
-          })
-          .signers([lpMintKeypair, tokenAVaultKeypair, tokenBVaultKeypair])
+            config: getConfigAddress(),
+            tokenProgramA,
+            tokenProgramB,
+            tokenProgramLp: TOKEN_PROGRAM_ID,
+            mintA,
+            mintB,
+            pool,
+            poolAuthority: getPoolAuthorityAddress(pool),
+            vaultA: PublicKey.findProgramAddressSync([SEED_VAULT_A, pool.toBuffer()], DEX_PROGRAM_ID)[0],
+            vaultB: PublicKey.findProgramAddressSync([SEED_VAULT_B, pool.toBuffer()], DEX_PROGRAM_ID)[0],
+            lpMint: PublicKey.findProgramAddressSync([SEED_LP_MINT, pool.toBuffer()], DEX_PROGRAM_ID)[0],
+            systemProgram: SystemProgram.programId,
+          } as any)
           .rpc()
       );
 
@@ -268,12 +233,45 @@ export class MaxDexClient {
     }
   }
 
+  private async buildPoolAccounts(pool: PublicKey, poolAccount: any, user: PublicKey) {
+    const mintA: PublicKey = poolAccount.mintA;
+    const mintB: PublicKey = poolAccount.mintB;
+    const lpMint: PublicKey = poolAccount.lpMint;
+    const tokenProgramA = await this.getTokenProgramId(mintA);
+    const tokenProgramB = await this.getTokenProgramId(mintB);
+
+    return {
+      tokenProgramA,
+      tokenProgramB,
+      tokenProgramLp: TOKEN_PROGRAM_ID,
+      pool,
+      poolAuthority: getPoolAuthorityAddress(pool),
+      mintA,
+      mintB,
+      vaultA: poolAccount.vaultA as PublicKey,
+      vaultB: poolAccount.vaultB as PublicKey,
+      lpMint,
+      userTokenA: getAssociatedTokenAddressSync(mintA, user, false, tokenProgramA, ASSOCIATED_TOKEN_PROGRAM_ID),
+      userTokenB: getAssociatedTokenAddressSync(mintB, user, false, tokenProgramB, ASSOCIATED_TOKEN_PROGRAM_ID),
+      userLp: getAssociatedTokenAddressSync(lpMint, user, false, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID),
+      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    };
+  }
+
+  private async ensurePoolUserAccounts(poolAccount: any, user: PublicKey): Promise<void> {
+    await this.ensureAssociatedTokenAccount(poolAccount.mintA, user);
+    await this.ensureAssociatedTokenAccount(poolAccount.mintB, user);
+    await this.ensureAssociatedTokenAccount(poolAccount.lpMint, user);
+  }
+
   async addLiquidity(
     pool: PublicKey,
     amountA: number,
     amountB: number,
     tokenA: PublicKey,
-    tokenB: PublicKey
+    tokenB: PublicKey,
+    minLp: number = 0
   ): Promise<string> {
     const userPublicKey = this.provider.wallet.publicKey;
 
@@ -282,32 +280,19 @@ export class MaxDexClient {
       throw new Error(validation.error || 'Liquidity validation failed');
     }
 
-    const poolAccount = await this.program.account.poolAccount.fetch(pool) as any;
-    const lpMint = poolAccount.lpMint as PublicKey;
+    const poolAccount = await this.program.account.pool.fetch(pool) as any;
+    const sameOrder = tokenA.equals(poolAccount.mintA);
+    const onChainAmountA = sameOrder ? amountA : amountB;
+    const onChainAmountB = sameOrder ? amountB : amountA;
 
     try {
-      const userTokenA = await this.ensureAssociatedTokenAccount(tokenA, userPublicKey);
-      const userTokenB = await this.ensureAssociatedTokenAccount(tokenB, userPublicKey);
-      const userLpToken = await this.ensureAssociatedTokenAccount(lpMint, userPublicKey);
-
-      const poolAuthority = this.getPoolAuthorityAddress(pool);
+      await this.ensurePoolUserAccounts(poolAccount, userPublicKey);
+      const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
 
       const tx = await this.executeRpcWithTimeout(
         this.program.methods
-          .addLiquidity(new anchor.BN(amountA), new anchor.BN(amountB))
-          .accounts({
-            user: userPublicKey,
-            userTokenA: userTokenA,
-            userTokenB: userTokenB,
-            userLpToken: userLpToken,
-            pool: pool,
-            poolTokenAVault: poolAccount.tokenAVault as PublicKey,
-            poolTokenBVault: poolAccount.tokenBVault as PublicKey,
-            lpMint: lpMint,
-            poolAuthority: poolAuthority,
-            tokenProgram: TOKEN_PROGRAM_ID,
-            systemProgram: anchor.web3.SystemProgram.programId,
-          } as any)
+          .addLiquidity(new anchor.BN(onChainAmountA), new anchor.BN(onChainAmountB), new anchor.BN(minLp))
+          .accounts({ user: userPublicKey, ...accounts } as any)
           .rpc()
       );
 
@@ -322,37 +307,18 @@ export class MaxDexClient {
     }
   }
 
-  async removeLiquidity(pool: PublicKey, lpAmount: number): Promise<string> {
+  async removeLiquidity(pool: PublicKey, lpAmount: number, minA: number = 0, minB: number = 0): Promise<string> {
     const userPublicKey = this.provider.wallet.publicKey;
-    const poolAccount = await this.program.account.poolAccount.fetch(pool) as any;
+    const poolAccount = await this.program.account.pool.fetch(pool) as any;
 
     try {
-      const tokenA = poolAccount.tokenA as PublicKey;
-      const tokenB = poolAccount.tokenB as PublicKey;
-      const lpMint = poolAccount.lpMint as PublicKey;
-
-      const userTokenA = await this.ensureAssociatedTokenAccount(tokenA, userPublicKey);
-      const userTokenB = await this.ensureAssociatedTokenAccount(tokenB, userPublicKey);
-      const userLpToken = await this.ensureAssociatedTokenAccount(lpMint, userPublicKey);
-
-      const poolAuthority = this.getPoolAuthorityAddress(pool);
+      await this.ensurePoolUserAccounts(poolAccount, userPublicKey);
+      const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
 
       const tx = await this.executeRpcWithTimeout(
         this.program.methods
-          .removeLiquidity(new anchor.BN(lpAmount))
-          .accounts({
-            user: userPublicKey,
-            userTokenA: userTokenA,
-            userTokenB: userTokenB,
-            userLpToken: userLpToken,
-            pool: pool,
-            poolTokenAVault: poolAccount.tokenAVault as PublicKey,
-            poolTokenBVault: poolAccount.tokenBVault as PublicKey,
-            lpMint: lpMint,
-            poolAuthority: poolAuthority,
-            tokenProgram: TOKEN_PROGRAM_ID,
-            systemProgram: anchor.web3.SystemProgram.programId,
-          } as any)
+          .removeLiquidity(new anchor.BN(lpAmount), new anchor.BN(minA), new anchor.BN(minB))
+          .accounts({ user: userPublicKey, ...accounts } as any)
           .rpc()
       );
 
@@ -376,14 +342,6 @@ export class MaxDexClient {
   ): Promise<string> {
     const userPublicKey = this.provider.wallet.publicKey;
 
-    if (!this.dexState) {
-      const [address] = await PublicKey.findProgramAddress(
-        [Buffer.from("dex_state")],
-        DEX_PROGRAM_ID
-      );
-      this.dexState = address;
-    }
-
     const validation = await this.validateSwapPossibility(
       pool,
       tokenIn,
@@ -396,30 +354,59 @@ export class MaxDexClient {
       throw new Error(validation.error || 'Swap validation failed');
     }
 
-    const poolAccount = await this.program.account.poolAccount.fetch(pool) as any;
+    const poolAccount = await this.program.account.pool.fetch(pool) as any;
+    const aToB = tokenIn.equals(poolAccount.mintA);
 
     try {
-      const userTokenIn = await this.ensureAssociatedTokenAccount(tokenIn, userPublicKey);
-      const userTokenOut = await this.ensureAssociatedTokenAccount(tokenOut, userPublicKey);
-
-      const poolAuthority = this.getPoolAuthorityAddress(pool);
+      await this.ensurePoolUserAccounts(poolAccount, userPublicKey);
+      const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
 
       const tx = await this.executeRpcWithTimeout(
         this.program.methods
-          .swap(new anchor.BN(amountIn), new anchor.BN(minAmountOut))
+          .swap(new anchor.BN(amountIn), new anchor.BN(minAmountOut), aToB)
+          .accounts({ user: userPublicKey, ...accounts } as any)
+          .rpc()
+      );
+
+      await this.confirmTx(tx);
+      this.lastTx = tx;
+      return tx;
+    } catch (e: any) {
+      if (e.message?.includes('insufficient funds')) {
+        throw new Error('Insufficient SOL for transaction fees');
+      }
+      throw e;
+    }
+  }
+
+  async withdrawProtocolFees(pool: PublicKey, amountA: number, amountB: number): Promise<string> {
+    const adminPublicKey = this.provider.wallet.publicKey;
+    const poolAccount = await this.program.account.pool.fetch(pool) as any;
+
+    try {
+      const tokenProgramA = await this.getTokenProgramId(poolAccount.mintA);
+      const tokenProgramB = await this.getTokenProgramId(poolAccount.mintB);
+      const adminTokenA = await this.ensureAssociatedTokenAccount(poolAccount.mintA, adminPublicKey);
+      const adminTokenB = await this.ensureAssociatedTokenAccount(poolAccount.mintB, adminPublicKey);
+
+      const tx = await this.executeRpcWithTimeout(
+        this.program.methods
+          .withdrawProtocolFees(new anchor.BN(amountA), new anchor.BN(amountB))
           .accounts({
-            user: userPublicKey,
-            userTokenIn: userTokenIn,
-            userTokenOut: userTokenOut,
-            pool: pool,
-            poolTokenAVault: poolAccount.tokenAVault as PublicKey,
-            poolTokenBVault: poolAccount.tokenBVault as PublicKey,
-            tokenIn: tokenIn,
-            tokenOut: tokenOut,
-            poolAuthority: poolAuthority,
-            dexState: this.dexState,
-            tokenProgram: TOKEN_PROGRAM_ID,
-            systemProgram: anchor.web3.SystemProgram.programId,
+            admin: adminPublicKey,
+            config: getConfigAddress(),
+            tokenProgramA,
+            tokenProgramB,
+            pool,
+            poolAuthority: getPoolAuthorityAddress(pool),
+            mintA: poolAccount.mintA,
+            mintB: poolAccount.mintB,
+            vaultA: poolAccount.vaultA,
+            vaultB: poolAccount.vaultB,
+            adminTokenA,
+            adminTokenB,
+            associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+            systemProgram: SystemProgram.programId,
           } as any)
           .rpc()
       );
@@ -435,54 +422,21 @@ export class MaxDexClient {
     }
   }
 
-  async getDexState(): Promise<any> {
-    if (!this.dexState) {
-      const [address] = await PublicKey.findProgramAddress(
-        [Buffer.from("dex_state")],
-        DEX_PROGRAM_ID
-      );
-      this.dexState = address;
-    }
-    return this.program.account.dexState.fetch(this.dexState);
-  }
-
   async getPoolAccount(pool: PublicKey): Promise<any> {
-    return this.program.account.poolAccount.fetch(pool);
+    return this.program.account.pool.fetch(pool);
   }
 
-  async getTokenMetadata(mint: PublicKey): Promise<any> {
-    const metadataAddress = await this.getTokenMetadataAddress(mint);
-    return this.program.account.tokenMetadata.fetch(metadataAddress);
+  getTokenInfoAddress(mint: PublicKey): PublicKey {
+    return getTokenInfoAddress(mint);
   }
 
-  async getTokenMetadataAddress(mint: PublicKey): Promise<PublicKey> {
-    const [address] = await PublicKey.findProgramAddress(
-      [Buffer.from("token_metadata"), mint.toBuffer()],
-      DEX_PROGRAM_ID
-    );
-    return address;
-  }
-
-  private getPoolAuthorityAddress(pool: PublicKey): PublicKey {
-    const [address] = PublicKey.findProgramAddressSync(
-      [Buffer.from("pool_authority"), pool.toBuffer()],
-      DEX_PROGRAM_ID
-    );
-    return address;
-  }
-
-  async getPoolAddress(tokenA: PublicKey, tokenB: PublicKey): Promise<PublicKey> {
-    const [address] = await PublicKey.findProgramAddress(
-      [Buffer.from("pool"), tokenA.toBuffer(), tokenB.toBuffer()],
-      DEX_PROGRAM_ID
-    );
-    return address;
+  getPoolAddress(tokenA: PublicKey, tokenB: PublicKey): PublicKey {
+    return getPoolAddressFor(tokenA, tokenB);
   }
 
   async fetchPoolReserves(pool: PublicKey): Promise<any> {
     try {
-      const poolAccount = await this.program.account.poolAccount.fetch(pool);
-      return poolAccount;
+      return await this.program.account.pool.fetch(pool);
     } catch (e) {
       console.error("Failed to fetch pool reserves:", e);
       return null;
@@ -494,12 +448,12 @@ export class MaxDexClient {
     for (let i = 0; i < tokenMints.length; i++) {
       for (let j = i + 1; j < tokenMints.length; j++) {
         try {
-          const poolAddress = await this.getPoolAddress(tokenMints[i], tokenMints[j]);
-          const poolData: any = await this.program.account.poolAccount.fetch(poolAddress);
+          const poolAddress = this.getPoolAddress(tokenMints[i], tokenMints[j]);
+          const poolData: any = await this.program.account.pool.fetch(poolAddress);
           pools.push({
             poolAddress: poolAddress.toString(),
-            tokenA: tokenMints[i].toString(),
-            tokenB: tokenMints[j].toString(),
+            tokenA: poolData.mintA.toString(),
+            tokenB: poolData.mintB.toString(),
             reserveA: poolData.reserveA.toNumber(),
             reserveB: poolData.reserveB.toNumber(),
             totalLp: poolData.lpSupply.toNumber(),
@@ -519,14 +473,15 @@ export class MaxDexClient {
 
   async getTokenBalance(mint: PublicKey, owner: PublicKey): Promise<number> {
     try {
-      const ata = await getAssociatedTokenAddress(mint, owner);
+      const programId = await this.getTokenProgramId(mint);
+      const ata = getAssociatedTokenAddressSync(mint, owner, false, programId, ASSOCIATED_TOKEN_PROGRAM_ID);
       const accountInfo = await this.connection.getAccountInfo(ata);
 
       if (!accountInfo) {
         return 0;
       }
 
-      const account = await getAccount(this.connection, ata);
+      const account = await getAccount(this.connection, ata, 'confirmed', programId);
       return Number(account.amount);
     } catch (e) {
       console.error('Failed to fetch token balance:', e);
@@ -534,8 +489,32 @@ export class MaxDexClient {
     }
   }
 
+  async getTokenAccount(mint: PublicKey, owner: PublicKey): Promise<{ amount: number } | null> {
+    const programId = await this.getTokenProgramId(mint);
+    const ata = getAssociatedTokenAddressSync(mint, owner, false, programId, ASSOCIATED_TOKEN_PROGRAM_ID);
+    const accountInfo = await this.connection.getAccountInfo(ata);
+    if (!accountInfo) return null;
+
+    const account = await getAccount(this.connection, ata, 'confirmed', programId);
+    return { amount: Number(account.amount) };
+  }
+
+  async getAllPools(): Promise<any[]> {
+    const accounts = await this.program.account.pool.all();
+    return accounts.map(({ publicKey, account }: any) => ({
+      poolAddress: publicKey.toString(),
+      tokenA: account.mintA.toString(),
+      tokenB: account.mintB.toString(),
+      reserveA: account.reserveA.toNumber(),
+      reserveB: account.reserveB.toNumber(),
+      totalLp: account.lpSupply.toNumber(),
+      fee: account.feeBps,
+    }));
+  }
+
   async ensureAssociatedTokenAccount(mint: PublicKey, owner: PublicKey): Promise<PublicKey> {
-    const ata = await getAssociatedTokenAddress(mint, owner);
+    const programId = await this.getTokenProgramId(mint);
+    const ata = getAssociatedTokenAddressSync(mint, owner, false, programId, ASSOCIATED_TOKEN_PROGRAM_ID);
     const accountInfo = await this.connection.getAccountInfo(ata);
 
     if (accountInfo) {
@@ -547,7 +526,9 @@ export class MaxDexClient {
         this.provider.wallet.publicKey,
         ata,
         owner,
-        mint
+        mint,
+        programId,
+        ASSOCIATED_TOKEN_PROGRAM_ID
       )
     );
 
@@ -563,13 +544,20 @@ export class MaxDexClient {
     userPublicKey: PublicKey
   ): Promise<{ valid: boolean; error?: string }> {
     try {
-      const poolAccount = await this.program.account.poolAccount.fetch(pool) as any;
+      const poolAccount = await this.program.account.pool.fetch(pool) as any;
 
-      const isAtoB = poolAccount.tokenA.toString() === tokenIn.toString();
+      const isAtoB = tokenIn.equals(poolAccount.mintA);
+      if (!isAtoB && !tokenIn.equals(poolAccount.mintB)) {
+        return { valid: false, error: 'Input token is not part of this pool' };
+      }
+      if (!tokenOut.equals(isAtoB ? poolAccount.mintB : poolAccount.mintA)) {
+        return { valid: false, error: 'Output token is not part of this pool' };
+      }
+
       const reserveIn = isAtoB ? poolAccount.reserveA : poolAccount.reserveB;
-      const reserveOut = isAtoB ? poolAccount.tokenBVault : poolAccount.tokenAVault;
+      const reserveOut = isAtoB ? poolAccount.reserveB : poolAccount.reserveA;
 
-      if (reserveIn === 0 || reserveOut === 0) {
+      if (reserveIn.isZero() || reserveOut.isZero()) {
         return { valid: false, error: 'Pool has no liquidity' };
       }
 
@@ -598,11 +586,7 @@ export class MaxDexClient {
 
   async poolExists(tokenA: PublicKey, tokenB: PublicKey): Promise<boolean> {
     try {
-      const [poolAddress] = await PublicKey.findProgramAddress(
-        [Buffer.from("pool"), tokenA.toBuffer(), tokenB.toBuffer()],
-        DEX_PROGRAM_ID
-      );
-      const poolAccount = await this.program.account.poolAccount.fetch(poolAddress);
+      const poolAccount = await this.program.account.pool.fetch(this.getPoolAddress(tokenA, tokenB));
       return !!poolAccount;
     } catch (e) {
       return false;
@@ -630,96 +614,6 @@ export class MaxDexClient {
       return { valid: true };
     } catch (e: any) {
       return { valid: false, error: e.message || 'Failed to validate liquidity addition' };
-    }
-  }
-
-  async claimPoolFees(
-    pool: PublicKey,
-    tokenIndex: number,
-    feeReceiver: PublicKey
-  ): Promise<string> {
-    const poolAccount = await this.program.account.poolAccount.fetch(pool) as any;
-
-    try {
-      const feeTokenAccount = await this.ensureAssociatedTokenAccount(
-        tokenIndex === 0 ? poolAccount.tokenA : poolAccount.tokenB,
-        feeReceiver
-      );
-
-      const poolAuthority = this.getPoolAuthorityAddress(pool);
-
-      const tx = await this.executeRpcWithTimeout(
-        this.program.methods
-          .claimPoolFees(tokenIndex)
-          .accounts({
-            poolCreator: this.provider.wallet.publicKey,
-            pool: pool,
-            poolTokenAVault: poolAccount.tokenAVault,
-            poolTokenBVault: poolAccount.tokenBVault,
-            feeTokenAccount: feeTokenAccount,
-            poolAuthority: poolAuthority,
-            tokenProgram: TOKEN_PROGRAM_ID,
-          } as any)
-          .rpc()
-      );
-
-      await this.confirmTx(tx);
-      this.lastTx = tx;
-      return tx;
-    } catch (e: any) {
-      if (e.message?.includes('insufficient funds')) {
-        throw new Error('Insufficient SOL for transaction fees');
-      }
-      throw e;
-    }
-  }
-
-  async claimDexFees(
-    tokenMint: PublicKey,
-    feeReceiver: PublicKey
-  ): Promise<string> {
-    if (!this.dexState) {
-      const [address] = await PublicKey.findProgramAddress(
-        [Buffer.from("dex_state")],
-        DEX_PROGRAM_ID
-      );
-      this.dexState = address;
-    }
-
-    try {
-      const dexState = await this.program.account.dexState.fetch(this.dexState) as any;
-
-      const dexTokenVault = await this.ensureAssociatedTokenAccount(
-        tokenMint,
-        this.dexState
-      );
-
-      const feeTokenAccount = await this.ensureAssociatedTokenAccount(
-        tokenMint,
-        feeReceiver
-      );
-
-      const tx = await this.executeRpcWithTimeout(
-        this.program.methods
-          .claimDexFees(tokenMint)
-          .accounts({
-            authority: this.provider.wallet.publicKey,
-            dexState: this.dexState,
-            dexTokenVault: dexTokenVault,
-            feeTokenAccount: feeTokenAccount,
-            tokenProgram: TOKEN_PROGRAM_ID,
-          } as any)
-          .rpc()
-      );
-
-      await this.confirmTx(tx);
-      this.lastTx = tx;
-      return tx;
-    } catch (e: any) {
-      if (e.message?.includes('insufficient funds')) {
-        throw new Error('Insufficient SOL for transaction fees');
-      }
-      throw e;
     }
   }
 }
