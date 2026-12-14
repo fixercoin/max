@@ -61,35 +61,6 @@ const DeployTokenPage: React.FC = () => {
     }
   };
 
-  const initializeDex = async () => {
-    if (!wallet) {
-      alert('CONNECT WALLET FIRST');
-      return false;
-    }
-
-    setStatus('INITIALIZING DEX...');
-
-    try {
-      const connection = new Connection(selectedNetwork === 'devnet' 
-        ? 'https://api.devnet.solana.com'
-        : 'https://api.mainnet-beta.solana.com'
-      );
-      const client = new MaxDexClient(connection, wallet);
-      
-      await client.initializeConfig(PROTOCOL_FEE_SHARE_BPS);
-      setDexClient(client);
-      setStatus('DEX INITIALIZED READY TO DEPLOY TOKEN');
-      return true;
-    } catch (e: any) {
-      if (e.message.includes('already in use')) {
-        setStatus('DEX ALREADY INITIALIZED READY TO DEPLOY TOKEN');
-        return true;
-      }
-      setStatus(`DEX INIT FAILED ${e.message}`);
-      return false;
-    }
-  };
-
   const handleDeployToken = async () => {
     if (!wallet) {
       alert('CONNECT WALLET FIRST');
@@ -101,11 +72,17 @@ const DeployTokenPage: React.FC = () => {
     try {
       let client = dexClient;
       if (!client) {
-        const connection = new Connection(selectedNetwork === 'devnet' 
+        const connection = new Connection(selectedNetwork === 'devnet'
           ? 'https://api.devnet.solana.com'
           : 'https://api.mainnet-beta.solana.com'
         );
         client = new MaxDexClient(connection, wallet);
+        setStatus('INITIALIZING DEX...');
+        try {
+          await client.initializeConfig(PROTOCOL_FEE_SHARE_BPS);
+        } catch (e: any) {
+          if (!e.message.includes('already in use')) throw e;
+        }
         setDexClient(client);
       }
 
@@ -364,15 +341,9 @@ const DeployTokenPage: React.FC = () => {
               </div>
 
               <div className="action-buttons-section">
-                {!dexClient && (
-                  <button className="action-btn init-btn" onClick={initializeDex}>
-                    INITIALIZE DEX FIRST
-                  </button>
-                )}
                 <button
                   className="action-btn deploy-btn"
                   onClick={handleDeployToken}
-                  disabled={!dexClient && !status.includes('ALREADY INITIALIZED')}
                 >
                   DEPLOY TOKEN ON MAX DEX
                 </button>
