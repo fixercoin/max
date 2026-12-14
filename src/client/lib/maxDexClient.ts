@@ -43,10 +43,10 @@ export function getTokenInfoAddress(mint: PublicKey): PublicKey {
 }
 
 export class MaxDexClient {
-  program: Program;
+  program: any;
   provider: anchor.AnchorProvider;
   private lastTx: string = '';
-  private connection: Connection;
+  connection: Connection;
 
   constructor(connection: Connection, wallet: any) {
     this.connection = connection;
@@ -103,13 +103,13 @@ export class MaxDexClient {
     }
   }
 
-  private async executeRpcWithTimeout<T>(
-    promise: Promise<T>,
+  private async executeRpcWithTimeout(
+    promise: Promise<string>,
     timeoutMs: number = 30000
-  ): Promise<T> {
+  ): Promise<string> {
     return Promise.race([
       promise,
-      new Promise<T>((_, reject) =>
+      new Promise<string>((_, reject) =>
         setTimeout(() => reject(new Error('RPC call timeout - network may be slow')), timeoutMs)
       )
     ]);
@@ -487,6 +487,29 @@ export class MaxDexClient {
       console.error('Failed to fetch token balance:', e);
       return 0;
     }
+  }
+
+  async getTokenAccount(mint: PublicKey, owner: PublicKey): Promise<{ amount: number } | null> {
+    const programId = await this.getTokenProgramId(mint);
+    const ata = getAssociatedTokenAddressSync(mint, owner, false, programId, ASSOCIATED_TOKEN_PROGRAM_ID);
+    const accountInfo = await this.connection.getAccountInfo(ata);
+    if (!accountInfo) return null;
+
+    const account = await getAccount(this.connection, ata, 'confirmed', programId);
+    return { amount: Number(account.amount) };
+  }
+
+  async getAllPools(): Promise<any[]> {
+    const accounts = await this.program.account.pool.all();
+    return accounts.map(({ publicKey, account }: any) => ({
+      poolAddress: publicKey.toString(),
+      tokenA: account.mintA.toString(),
+      tokenB: account.mintB.toString(),
+      reserveA: account.reserveA.toNumber(),
+      reserveB: account.reserveB.toNumber(),
+      totalLp: account.lpSupply.toNumber(),
+      fee: account.feeBps,
+    }));
   }
 
   async ensureAssociatedTokenAccount(mint: PublicKey, owner: PublicKey): Promise<PublicKey> {

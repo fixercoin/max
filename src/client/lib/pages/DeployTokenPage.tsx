@@ -135,7 +135,7 @@ const DeployTokenPage: React.FC = () => {
       setStatus(
         `TOKEN DEPLOYED VIA MAX DEX\n` +
         `MINT: ${mintAddress.toString()}\n` +
-        `METADATA: ${metadataAddress.toString()}\n` +
+        `TOKEN INFO: ${tokenInfoAddress.toString()}\n` +
         `SUPPLY: ${tokenSupply.toLocaleString()} ${tokenSymbol}\n` +
         `NETWORK: ${selectedNetwork.toUpperCase()}\n` +
         `VIEW TOKEN ON EXPLORER: https://explorer.solana.com/address/${mintAddress.toString()}?cluster=${selectedNetwork}`
