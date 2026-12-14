@@ -35,8 +35,7 @@ const TokenDetailsPage: React.FC = () => {
 
     try {
       const mintPubkey = new PublicKey(selectedTokenForDetails);
-      const metadataAddress = await dexClient.getTokenMetadataAddress(mintPubkey);
-      const metadata = await dexClient.program.account.tokenMetadata.fetch(metadataAddress);
+      const metadata = await dexClient.getTokenInfo(mintPubkey);
       setProgramMetadata(metadata);
     } catch (e) {
       console.log("No program metadata found (token not deployed via MAX DEX)");
