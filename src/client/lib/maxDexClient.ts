@@ -121,7 +121,7 @@ export class MaxDexClient {
 
   private async executeRpcWithTimeout(
     promise: Promise<string>,
-    timeoutMs: number = 30000
+    timeoutMs: number = 60000
   ): Promise<string> {
     return Promise.race([
       promise,
