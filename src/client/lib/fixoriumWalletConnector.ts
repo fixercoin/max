@@ -39,7 +39,7 @@ class FixoriumWalletConnector {
       const timeoutId = window.setTimeout(() => {
         cleanup();
         reject(new Error('Fixorium Wallet did not respond. Open the extension and try again.'));
-      }, 30000);
+      }, 60000);
 
       const cleanup = () => {
         window.clearTimeout(timeoutId);

@@ -170,7 +170,7 @@ class FixoriumWalletConnector {
           this.closePopup();
           reject(new Error('Connection timeout - wallet did not respond'));
         }
-      }, 60000);
+      }, 120000);
     });
   }
 
@@ -463,7 +463,7 @@ const Header: React.FC = () => {
       const result = await Promise.race([
         provider.connect(),
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Connection timeout')), 30000)
+          setTimeout(() => reject(new Error('Connection timeout')), 60000)
         )
       ]);
 
