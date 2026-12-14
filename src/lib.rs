@@ -9,7 +9,7 @@ use anchor_spl::token_interface::{
     self, Burn, Mint, MintTo, TokenAccount, TokenInterface, TransferChecked,
 };
 
-declare_id!("EW15jESrC6Ka7oFqNjQwZee53Y8RXCsdd6KybgopA3Av");
+declare_id!("G1A5GRXGzLNnfRB7M3XggYdUoFJqFQ81c1tanwqW5zRU");
 
 const LP_DECIMALS: u8 = 9;
 const MAX_FEE_BPS: u16 = 10_000;
