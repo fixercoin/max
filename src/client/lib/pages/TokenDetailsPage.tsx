@@ -1,8 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { getTokenMetadata, getTokenHolders } from '../solanaService';
-import { PublicKey } from '@solana/web3.js';
+import { PublicKey, Connection } from '@solana/web3.js';
 
+const TOKEN_PROGRAM_ID = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+
+const RPC_BY_NETWORK: Record<string, string> = {
+  devnet: 'https://api.devnet.solana.com',
+  mainnet: 'https://api.mainnet-beta.solana.com',
+  'mainnet-beta': 'https://api.mainnet-beta.solana.com',
+};
 
 const TokenDetailsPage: React.FC = () => {
   const { deployedTokens, selectedTokenForDetails, dexClient, pools } = useAppContext();
@@ -11,24 +18,46 @@ const TokenDetailsPage: React.FC = () => {
   const [poolsWithToken, setPoolsWithToken] = useState<any[]>([]);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [chartData, setChartData] = useState<any[]>([]);
-  
+
   // Dropdown states
   const [selectedInfoType, setSelectedInfoType] = useState<string>('basic');
   const [selectedPool, setSelectedPool] = useState<string>('all');
   const [selectedTimeframe, setSelectedTimeframe] = useState<string>('24h');
   const [selectedHolderSort, setSelectedHolderSort] = useState<string>('amount');
 
+  const tokenData = deployedTokens.find((t) => t.mint === selectedTokenForDetails);
+  const network = tokenData?.network || 'devnet';
+  const rpcEndpoint = RPC_BY_NETWORK[network] || RPC_BY_NETWORK.devnet;
+
   const loadTokenDetails = useCallback(async () => {
     if (!selectedTokenForDetails) return;
 
     try {
       await getTokenMetadata(selectedTokenForDetails);
-      const holdersData = await getTokenHolders(selectedTokenForDetails);
-      setHolders(holdersData);
+
+      // Try to get holders via solanaService first; fall back to direct RPC query
+      let holdersData: any[] = [];
+      try {
+        holdersData = await getTokenHolders(selectedTokenForDetails);
+      } catch (e) {
+        console.warn('solanaService.getTokenHolders failed, falling back to direct RPC');
+        const connection = new Connection(rpcEndpoint, 'confirmed');
+        const mintPubkey = new PublicKey(selectedTokenForDetails);
+        const accounts = await connection.getParsedProgramAccounts(TOKEN_PROGRAM_ID, {
+          filters: [
+            { dataSize: 165 },
+            { memcmp: { offset: 0, bytes: mintPubkey.toBase58() } },
+          ],
+        });
+        holdersData = accounts as any[];
+      }
+
+      setHolders(Array.isArray(holdersData) ? holdersData : []);
     } catch (e) {
       console.error('Failed to load details:', e);
+      setHolders([]);
     }
-  }, [selectedTokenForDetails]);
+  }, [selectedTokenForDetails, rpcEndpoint]);
 
   const loadProgramMetadata = useCallback(async () => {
     if (!dexClient || !selectedTokenForDetails) return;
@@ -38,13 +67,14 @@ const TokenDetailsPage: React.FC = () => {
       const metadata = await dexClient.getTokenInfo(mintPubkey);
       setProgramMetadata(metadata);
     } catch (e) {
-      console.log("No program metadata found (token not deployed via MAX DEX)");
+      console.log('No program metadata found (token not deployed via MAX DEX)');
+      setProgramMetadata(null);
     }
   }, [dexClient, selectedTokenForDetails]);
 
   const findPoolsWithToken = useCallback(() => {
-    const tokenPools = pools.filter(
-      (p) => p.tokenA === selectedTokenForDetails || p.tokenB === selectedTokenForDetails
+    const tokenPools = (pools || []).filter(
+      (p: any) => p.tokenA === selectedTokenForDetails || p.tokenB === selectedTokenForDetails
     );
     setPoolsWithToken(tokenPools);
   }, [pools, selectedTokenForDetails]);
@@ -53,28 +83,31 @@ const TokenDetailsPage: React.FC = () => {
     if (!selectedTokenForDetails) return;
 
     try {
-      const { Connection, PublicKey } = await import("@solana/web3.js");
-      const connection = new Connection("https://api.mainnet-beta.solana.com");
+      const connection = new Connection(rpcEndpoint, 'confirmed');
       const mintPubkey = new PublicKey(selectedTokenForDetails);
-      const tokenProgramId = new PublicKey("TokenkegQfeZyiNwAJsyFbPVwwQQfimJwWCmRJBn1g");
 
-      const tokenAccounts = await connection.getProgramAccounts(tokenProgramId, {
+      const tokenAccounts = await connection.getParsedProgramAccounts(TOKEN_PROGRAM_ID, {
         filters: [
+          { dataSize: 165 },
           { memcmp: { offset: 0, bytes: mintPubkey.toBase58() } },
         ],
       });
 
       const allSignatures: any[] = [];
       for (const account of tokenAccounts.slice(0, 10)) {
-        const sigs = await connection.getSignaturesForAddress(account.pubkey, { limit: 20 });
-        allSignatures.push(...sigs);
+        try {
+          const sigs = await connection.getSignaturesForAddress(account.pubkey, { limit: 20 });
+          allSignatures.push(...sigs);
+        } catch (e) {
+          // skip this account
+        }
       }
 
-      const uniqueSigs = Array.from(new Map(allSignatures.map(s => [s.signature, s])).values());
+      const uniqueSigs = Array.from(new Map(allSignatures.map((s) => [s.signature, s])).values());
       const txData = uniqueSigs
-        .sort((a, b) => (b.blockTime || 0) - (a.blockTime || 0))
+        .sort((a: any, b: any) => (b.blockTime || 0) - (a.blockTime || 0))
         .slice(0, 50)
-        .map((sig) => ({
+        .map((sig: any) => ({
           signature: sig.signature,
           timestamp: sig.blockTime || 0,
           status: sig.err ? 'failed' : 'success',
@@ -86,11 +119,11 @@ const TokenDetailsPage: React.FC = () => {
         { time: 'now', price: 0 },
       ]);
     } catch (error) {
-      console.error("Failed to load transaction history:", error);
+      console.error('Failed to load transaction history:', error);
       setTransactions([]);
       setChartData([]);
     }
-  }, [selectedTokenForDetails]);
+  }, [selectedTokenForDetails, rpcEndpoint]);
 
   useEffect(() => {
     loadTokenDetails();
@@ -99,37 +132,51 @@ const TokenDetailsPage: React.FC = () => {
     loadTransactionHistory();
   }, [loadTokenDetails, loadProgramMetadata, findPoolsWithToken, loadTransactionHistory]);
 
-  const tokenData = deployedTokens.find((t) => t.mint === selectedTokenForDetails);
-
   if (!selectedTokenForDetails) {
     return <div className="dex-card">No token selected</div>;
   }
 
-  const totalLiquidity = poolsWithToken.reduce((sum, p) => {
+  // totalSupply stored on deployedTokens is human-readable (e.g. 100000000)
+  const humanSupply = tokenData?.totalSupply ?? 0;
+  const decimals = tokenData?.decimals ?? 6;
+
+  const totalLiquidity = poolsWithToken.reduce((sum: number, p: any) => {
     const isTokenA = p.tokenA === selectedTokenForDetails;
-    return sum + (isTokenA ? p.reserveA : p.reserveB) / Math.pow(10, tokenData?.decimals || 6);
+    const raw = isTokenA ? p.reserveA : p.reserveB;
+    return sum + Number(raw || 0) / Math.pow(10, decimals);
   }, 0);
 
-  const volume24h = transactions.filter(t => 
-    Date.now() - t.timestamp < 24 * 60 * 60 * 1000
-  ).reduce((sum, t) => {
-    return sum + (parseFloat(t.amount?.split('/')[0] || t.amount || '0'));
-  }, 0);
+  const volume24h = transactions
+    .filter((t) => Date.now() / 1000 - t.timestamp < 24 * 60 * 60)
+    .reduce((sum, t: any) => {
+      const amount = parseFloat(t.amount?.split('/')[0] || t.amount || '0');
+      return sum + (isNaN(amount) ? 0 : amount);
+    }, 0);
 
-  // Filter holders based on selected sort
+  // Holders: support both parsed getParsedProgramAccounts shape and raw getProgramAccounts shape
+  const getHolderAmount = (h: any): number => {
+    const parsed = h?.account?.data?.parsed?.info?.tokenAmount;
+    if (parsed) {
+      return Number(parsed.uiAmount || 0);
+    }
+    // fallback: some services return { amount }
+    if (typeof h?.amount === 'number') return h.amount;
+    return 0;
+  };
+
   const sortedHolders = [...holders].sort((a, b) => {
-    const amountA = a.account.data?.parsed?.info?.tokenAmount?.uiAmount || 0;
-    const amountB = b.account.data?.parsed?.info?.tokenAmount?.uiAmount || 0;
-    return selectedHolderSort === 'amount' ? amountB - amountA : 0;
+    if (selectedHolderSort === 'address') {
+      return String(a.pubkey || '').localeCompare(String(b.pubkey || ''));
+    }
+    return getHolderAmount(b) - getHolderAmount(a);
   });
 
-  // Filter pools based on selection
-  const filteredPools = selectedPool === 'all' 
-    ? poolsWithToken 
-    : poolsWithToken.filter(p => p.id === selectedPool);
+  const filteredPools = selectedPool === 'all'
+    ? poolsWithToken
+    : poolsWithToken.filter((p: any, idx: number) => (p.id ?? idx).toString() === selectedPool);
 
   const getInfoContent = () => {
-    switch(selectedInfoType) {
+    switch (selectedInfoType) {
       case 'basic':
         return tokenData && (
           <div className="info-card">
@@ -149,36 +196,56 @@ const TokenDetailsPage: React.FC = () => {
               </div>
               <div className="info-row">
                 <span className="info-label">Total Supply</span>
-                <span className="info-value">{(tokenData.totalSupply / Math.pow(10, tokenData.decimals)).toLocaleString()}</span>
+                <span className="info-value">{humanSupply.toLocaleString()}</span>
+              </div>
+              <div className="info-row">
+                <span className="info-label">Network</span>
+                <span className="info-value">{(tokenData.network || 'devnet').toUpperCase()}</span>
               </div>
               <div className="info-row">
                 <span className="info-label">Mint Address</span>
                 <span className="info-value mono">{selectedTokenForDetails}</span>
               </div>
+              {tokenData.metadataUri && (
+                <div className="info-row">
+                  <span className="info-label">Metadata URI</span>
+                  <span className="info-value mono">{tokenData.metadataUri}</span>
+                </div>
+              )}
             </div>
           </div>
         );
       case 'dex':
-        return programMetadata && (
+        return (
           <div className="info-card">
             <h3 className="card-title">MAX DEX Verification</h3>
             <div className="card-content">
-              <div className="info-row">
-                <span className="info-label">Status</span>
-                <span className="info-value verified">Verified</span>
-              </div>
-              <div className="info-row">
-                <span className="info-label">Total Supply</span>
-                <span className="info-value">{(programMetadata.totalSupply / Math.pow(10, tokenData?.decimals || 6)).toLocaleString()}</span>
-              </div>
-              <div className="info-row">
-                <span className="info-label">Circulating</span>
-                <span className="info-value">{(programMetadata.circulatingSupply / Math.pow(10, tokenData?.decimals || 6)).toLocaleString()}</span>
-              </div>
-              <div className="info-row">
-                <span className="info-label">Creator</span>
-                <span className="info-value mono">{programMetadata.creator.toString()}</span>
-              </div>
+              {programMetadata ? (
+                <>
+                  <div className="info-row">
+                    <span className="info-label">Status</span>
+                    <span className="info-value verified">Verified</span>
+                  </div>
+                  <div className="info-row">
+                    <span className="info-label">Total Supply</span>
+                    <span className="info-value">
+                      {(Number(programMetadata.totalSupply || 0) / Math.pow(10, decimals)).toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="info-row">
+                    <span className="info-label">Circulating</span>
+                    <span className="info-value">
+                      {(Number(programMetadata.circulatingSupply || 0) / Math.pow(10, decimals)).toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="info-row">
+                    <span className="info-label">Creator</span>
+                    <span className="info-value mono">{programMetadata.creator?.toString?.() || '-'}</span>
+                  </div>
+                </>
+              ) : (
+                <p className="empty-state">Not deployed via MAX DEX program</p>
+              )}
             </div>
           </div>
         );
@@ -227,7 +294,7 @@ const TokenDetailsPage: React.FC = () => {
             <div className="token-header-text">
               <h2 className="token-header-symbol">{tokenData?.symbol}</h2>
               <span className="token-header-name">{tokenData?.name}</span>
-              <span className="token-network-badge">{tokenData?.network?.toUpperCase()}</span>
+              <span className="token-network-badge">{(tokenData?.network || 'devnet').toUpperCase()}</span>
             </div>
           </div>
         </div>
@@ -253,11 +320,10 @@ const TokenDetailsPage: React.FC = () => {
         <div className="left-column">
           <div className="dropdowns-container">
             <h3 className="column-title">Token Information</h3>
-            
-            {/* Dropdown 1 */}
+
             <div className="dropdown-group">
               <label className="dropdown-label">Information Type</label>
-              <select 
+              <select
                 className="dropdown-select"
                 value={selectedInfoType}
                 onChange={(e) => setSelectedInfoType(e.target.value)}
@@ -268,27 +334,25 @@ const TokenDetailsPage: React.FC = () => {
               </select>
             </div>
 
-            {/* Dropdown 2 */}
             <div className="dropdown-group">
               <label className="dropdown-label">Liquidity Pool Filter</label>
-              <select 
+              <select
                 className="dropdown-select"
                 value={selectedPool}
                 onChange={(e) => setSelectedPool(e.target.value)}
               >
                 <option value="all">All Pools ({poolsWithToken.length})</option>
-                {poolsWithToken.map((pool, idx) => (
-                  <option key={idx} value={pool.id || idx}>
-                    {pool.symbolA}/{pool.symbolB} - {pool.fee/100}% fee
+                {poolsWithToken.map((pool: any, idx: number) => (
+                  <option key={idx} value={(pool.id ?? idx).toString()}>
+                    {pool.symbolA}/{pool.symbolB} - {(pool.fee || 0) / 100}% fee
                   </option>
                 ))}
               </select>
             </div>
 
-            {/* Dropdown 3 */}
             <div className="dropdown-group">
               <label className="dropdown-label">Timeframe</label>
-              <select 
+              <select
                 className="dropdown-select"
                 value={selectedTimeframe}
                 onChange={(e) => setSelectedTimeframe(e.target.value)}
@@ -300,10 +364,9 @@ const TokenDetailsPage: React.FC = () => {
               </select>
             </div>
 
-            {/* Dropdown 4 */}
             <div className="dropdown-group">
               <label className="dropdown-label">Sort Holders By</label>
-              <select 
+              <select
                 className="dropdown-select"
                 value={selectedHolderSort}
                 onChange={(e) => setSelectedHolderSort(e.target.value)}
@@ -319,8 +382,7 @@ const TokenDetailsPage: React.FC = () => {
         <div className="right-column">
           <div className="cards-container">
             <h3 className="column-title">Token Data</h3>
-            
-            {/* Card 1: Dynamic Info Card based on dropdown */}
+
             {getInfoContent()}
 
             {/* Card 2: Trade Execution History */}
@@ -332,10 +394,16 @@ const TokenDetailsPage: React.FC = () => {
                     {transactions.slice(0, 10).map((tx, idx) => (
                       <div key={idx} className="transaction-item">
                         <div className="tx-header">
-                          <span className="tx-signature">{tx.signature.slice(0, 16)}...{tx.signature.slice(-8)}</span>
-                          <span className="tx-status" data-status={tx.status}>{tx.status.toUpperCase()}</span>
+                          <span className="tx-signature">
+                            {tx.signature.slice(0, 16)}...{tx.signature.slice(-8)}
+                          </span>
+                          <span className="tx-status" data-status={tx.status}>
+                            {tx.status.toUpperCase()}
+                          </span>
                         </div>
-                        <div className="tx-time">{new Date(tx.timestamp * 1000).toLocaleString()}</div>
+                        <div className="tx-time">
+                          {new Date(tx.timestamp * 1000).toLocaleString()}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -351,14 +419,23 @@ const TokenDetailsPage: React.FC = () => {
               <div className="card-content">
                 {filteredPools.length > 0 ? (
                   <div className="pools-list">
-                    {filteredPools.map((pool, idx) => (
+                    {filteredPools.map((pool: any, idx: number) => (
                       <div key={idx} className="pool-item">
-                        <div className="pool-name">{pool.symbolA}/{pool.symbolB}</div>
+                        <div className="pool-name">
+                          {pool.symbolA}/{pool.symbolB}
+                        </div>
                         <div className="pool-details">
-                          <span>Fee: {pool.fee / 100}%</span>
-                          <span>TVL: ${((pool.reserveA + pool.reserveB) / 1e6).toFixed(2)}</span>
-                          <span>Reserve A: {(pool.reserveA / 1e6).toFixed(2)}</span>
-                          <span>Reserve B: {(pool.reserveB / 1e6).toFixed(2)}</span>
+                          <span>Fee: {(pool.fee || 0) / 100}%</span>
+                          <span>
+                            TVL: $
+                            {(((pool.reserveA || 0) + (pool.reserveB || 0)) / Math.pow(10, decimals)).toFixed(2)}
+                          </span>
+                          <span>
+                            Reserve A: {((pool.reserveA || 0) / Math.pow(10, decimals)).toFixed(2)}
+                          </span>
+                          <span>
+                            Reserve B: {((pool.reserveB || 0) / Math.pow(10, decimals)).toFixed(2)}
+                          </span>
                         </div>
                       </div>
                     ))}
@@ -375,17 +452,19 @@ const TokenDetailsPage: React.FC = () => {
               <div className="card-content">
                 {sortedHolders.length > 0 ? (
                   <div className="holders-list">
-                    {sortedHolders.slice(0, 10).map((h, i) => {
-                      const parsed = h.account.data?.parsed?.info;
-                      const amount = parsed?.tokenAmount?.uiAmount || 0;
-                      const percentage = tokenData?.totalSupply 
-                        ? (amount / (tokenData.totalSupply / Math.pow(10, tokenData.decimals))) * 100 
-                        : 0;
+                    {sortedHolders.slice(0, 10).map((h: any, i: number) => {
+                      const amount = getHolderAmount(h);
+                      const percentage = humanSupply > 0 ? (amount / humanSupply) * 100 : 0;
+                      const pubkey = h.pubkey?.toString?.() || h.address || '-';
                       return (
                         <div key={i} className="holder-item">
                           <div className="holder-rank">#{i + 1}</div>
-                          <div className="holder-address mono">{h.pubkey.slice(0, 8)}...{h.pubkey.slice(-6)}</div>
-                          <div className="holder-amount">{amount.toLocaleString()} {tokenData?.symbol}</div>
+                          <div className="holder-address mono">
+                            {pubkey.slice(0, 8)}...{pubkey.slice(-6)}
+                          </div>
+                          <div className="holder-amount">
+                            {amount.toLocaleString()} {tokenData?.symbol}
+                          </div>
                           <div className="holder-percentage">({percentage.toFixed(2)}%)</div>
                         </div>
                       );
@@ -516,7 +595,6 @@ const TokenDetailsPage: React.FC = () => {
           min-height: 600px;
         }
 
-        /* Left Column Styles */
         .left-column {
           flex: 0 0 280px;
           background: rgba(12, 17, 26, 0.8);
@@ -577,7 +655,6 @@ const TokenDetailsPage: React.FC = () => {
           box-shadow: 0 0 0 2px rgba(108, 155, 210, 0.1);
         }
 
-        /* Right Column Styles */
         .right-column {
           flex: 1;
           background: rgba(12, 17, 26, 0.8);
@@ -594,7 +671,6 @@ const TokenDetailsPage: React.FC = () => {
           gap: 20px;
         }
 
-        /* Card Styles */
         .info-card {
           background: #0c111a;
           border-radius: 12px;
@@ -623,7 +699,6 @@ const TokenDetailsPage: React.FC = () => {
           padding: 16px 20px;
         }
 
-        /* Info Row Styles */
         .info-row {
           display: flex;
           justify-content: space-between;
@@ -663,7 +738,6 @@ const TokenDetailsPage: React.FC = () => {
           word-break: break-all;
         }
 
-        /* Transactions List Styles */
         .transactions-list {
           display: flex;
           flex-direction: column;
@@ -725,7 +799,6 @@ const TokenDetailsPage: React.FC = () => {
           color: #8e9bae;
         }
 
-        /* Pools List Styles */
         .pools-list {
           display: flex;
           flex-direction: column;
@@ -754,7 +827,6 @@ const TokenDetailsPage: React.FC = () => {
           color: #8e9bae;
         }
 
-        /* Holders List Styles */
         .holders-list {
           display: flex;
           flex-direction: column;
@@ -799,7 +871,6 @@ const TokenDetailsPage: React.FC = () => {
           padding: 20px;
         }
 
-        /* Scrollbar Styles */
         .left-column::-webkit-scrollbar,
         .right-column::-webkit-scrollbar {
           width: 6px;
@@ -822,7 +893,6 @@ const TokenDetailsPage: React.FC = () => {
           background: #6c9bd2;
         }
 
-        /* Responsive Design */
         @media (max-width: 1024px) {
           .two-column-layout {
             flex-direction: column;
