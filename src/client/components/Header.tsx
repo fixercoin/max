@@ -25,8 +25,11 @@ const FIXORIUM_WALLET_URL = 'https://wallet.fixorium.com.pk';
 
 class FixoriumWalletConnector {
   private publicKey: string | null = null;
-  private isConnected: boolean = false;
-  private pendingRequests: Map<string, { resolve: Function; reject: Function }> = new Map();
+  private isConnected = false;
+  private pendingRequests = new Map<
+    string,
+    { resolve: (value: any) => void; reject: (reason: Error) => void }
+  >();
   private popupWindow: Window | null = null;
   private messageHandler: ((event: MessageEvent) => void) | null = null;
 
@@ -50,53 +53,53 @@ class FixoriumWalletConnector {
 
         if (data.type === 'CONNECTION_APPROVED' || data.type === 'WALLET_CONNECTED') {
           const pending = this.pendingRequests.get(data.requestId);
-          if (pending) {
-            const publicKey = data.payload?.publicKey || data.publicKey;
-            if (publicKey) {
-              this.publicKey = publicKey;
-              this.isConnected = true;
-              pending.resolve({ publicKey: this.publicKey });
-              this.pendingRequests.delete(data.requestId);
-              this.closePopup();
-            } else {
-              pending.reject(new Error('No public key received'));
-              this.pendingRequests.delete(data.requestId);
-              this.closePopup();
-            }
+          if (!pending) return;
+
+          const publicKey = data.payload?.publicKey || data.publicKey;
+
+          if (publicKey) {
+            this.publicKey = publicKey;
+            this.isConnected = true;
+            pending.resolve({ publicKey });
+          } else {
+            pending.reject(new Error('No public key received'));
           }
+
+          this.pendingRequests.delete(data.requestId);
+          this.closePopup();
+          return;
         }
 
         if (data.type === 'CONNECTION_REJECTED') {
           const pending = this.pendingRequests.get(data.requestId);
-          if (pending) {
-            pending.reject(new Error(data.payload?.error || 'Connection rejected by user'));
-            this.pendingRequests.delete(data.requestId);
-            this.closePopup();
-          }
+          if (!pending) return;
+
+          pending.reject(new Error(data.payload?.error || 'Connection rejected by user'));
+          this.pendingRequests.delete(data.requestId);
+          this.closePopup();
+          return;
         }
 
-        if (data.type === 'TRANSACTION_SIGNED') {
+        if (data.type === 'TRANSACTION_RESULT') {
           const pending = this.pendingRequests.get(data.requestId);
-          if (pending) {
+          if (!pending) return;
+
+          const payload = data.payload || {};
+
+          if (payload.success) {
             pending.resolve({
-              signature: data.payload?.signature,
-              signedTransaction: data.payload?.signedTransaction,
+              signature: payload.signature,
+              signedTransaction: payload.signedTransaction,
             });
-            this.pendingRequests.delete(data.requestId);
-            this.closePopup();
+          } else {
+            pending.reject(new Error(payload.error || 'Request rejected by user'));
           }
-        }
 
-        if (data.type === 'TRANSACTION_REJECTED') {
-          const pending = this.pendingRequests.get(data.requestId);
-          if (pending) {
-            pending.reject(new Error(data.payload?.error || 'Transaction rejected by user'));
-            this.pendingRequests.delete(data.requestId);
-            this.closePopup();
-          }
+          this.pendingRequests.delete(data.requestId);
+          this.closePopup();
         }
-      } catch (error) {
-        // Not JSON - ignore
+      } catch {
+        // Ignore messages that are not valid JSON.
       }
     };
 
@@ -105,25 +108,27 @@ class FixoriumWalletConnector {
 
   private closePopup() {
     if (this.popupWindow && !this.popupWindow.closed) {
-      console.log('🔒 Closing wallet popup...');
       try {
         this.popupWindow.close();
-      } catch (e) {
-        console.log('Could not close popup:', e);
+      } catch (error) {
+        console.log('Could not close popup:', error);
       }
-      this.popupWindow = null;
     }
+
+    this.popupWindow = null;
+    window.walletWindow = null;
   }
 
   async connect(): Promise<{ publicKey: string }> {
     return new Promise((resolve, reject) => {
-      const requestId = 'conn_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
+      const requestId =
+        'conn_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
 
       this.pendingRequests.set(requestId, { resolve, reject });
 
       const params = new URLSearchParams();
       params.append('requestId', requestId);
-      params.append('message', 'Connect to Max Fixorium App');
+      params.append('action', 'connect');
       params.append('appName', 'Max Fixorium App');
       params.append('appUrl', window.location.origin);
       params.append('callbackUrl', window.location.origin + '/callback');
@@ -141,8 +146,7 @@ class FixoriumWalletConnector {
       );
 
       if (!this.popupWindow) {
-        console.warn('⚠️ Popup blocked, redirecting instead...');
-        window.location.href = webUrl;
+        this.pendingRequests.delete(requestId);
         reject(new Error('Popup blocked'));
         return;
       }
@@ -150,48 +154,60 @@ class FixoriumWalletConnector {
       window.walletWindow = this.popupWindow;
       this.popupWindow.focus();
 
-      const checkInterval = setInterval(() => {
-        if (this.popupWindow && this.popupWindow.closed) {
-          console.log('🔴 Wallet popup closed by user');
-          clearInterval(checkInterval);
+      const checkInterval = window.setInterval(() => {
+        if (this.popupWindow?.closed) {
+          window.clearInterval(checkInterval);
           this.popupWindow = null;
-          
-          if (this.pendingRequests.has(requestId)) {
+          window.walletWindow = null;
+
+          const pending = this.pendingRequests.get(requestId);
+          if (pending) {
             this.pendingRequests.delete(requestId);
-            reject(new Error('User closed the popup'));
+            pending.reject(new Error('User closed the popup'));
           }
         }
       }, 500);
 
-      setTimeout(() => {
-        clearInterval(checkInterval);
-        if (this.pendingRequests.has(requestId)) {
+      window.setTimeout(() => {
+        window.clearInterval(checkInterval);
+
+        const pending = this.pendingRequests.get(requestId);
+        if (pending) {
           this.pendingRequests.delete(requestId);
           this.closePopup();
-          reject(new Error('Connection timeout - wallet did not respond'));
+          pending.reject(new Error('Connection timeout - wallet did not respond'));
         }
       }, 120000);
     });
   }
 
-  async signTransaction(transaction: any): Promise<{ signature?: string; signedTransaction?: string }> {
+  async signTransaction(
+    transaction: any
+  ): Promise<{ signature?: string; signedTransaction?: string }> {
     if (!this.isConnected || !this.publicKey) {
       throw new Error('Wallet not connected');
     }
 
     return new Promise((resolve, reject) => {
-      const requestId = 'tx_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
+      const requestId =
+        'tx_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
 
       let transactionBase64: string;
+
       if (typeof transaction === 'string') {
         transactionBase64 = transaction;
       } else if (typeof transaction?.serialize === 'function') {
-        const bytes: Uint8Array = 'version' in transaction
-          ? transaction.serialize()
-          : transaction.serialize({ requireAllSignatures: false, verifySignatures: false });
-        let bin = '';
-        bytes.forEach((b) => (bin += String.fromCharCode(b)));
-        transactionBase64 = btoa(bin);
+        const bytes: Uint8Array =
+          'version' in transaction
+            ? transaction.serialize()
+            : transaction.serialize({
+                requireAllSignatures: false,
+                verifySignatures: false,
+              });
+
+        let binary = '';
+        bytes.forEach((byte) => (binary += String.fromCharCode(byte)));
+        transactionBase64 = btoa(binary);
       } else {
         reject(new Error('Unsupported transaction type'));
         return;
@@ -201,8 +217,8 @@ class FixoriumWalletConnector {
 
       const params = new URLSearchParams();
       params.append('requestId', requestId);
+      params.append('action', 'signTransaction');
       params.append('transaction', transactionBase64);
-      params.append('message', 'Sign Transaction');
       params.append('appName', 'Max Fixorium App');
       params.append('appUrl', window.location.origin);
       params.append('callbackUrl', window.location.origin + '/callback');
@@ -219,6 +235,7 @@ class FixoriumWalletConnector {
       );
 
       if (!this.popupWindow) {
+        this.pendingRequests.delete(requestId);
         reject(new Error('Popup blocked'));
         return;
       }
@@ -226,11 +243,12 @@ class FixoriumWalletConnector {
       window.walletWindow = this.popupWindow;
       this.popupWindow.focus();
 
-      setTimeout(() => {
-        if (this.pendingRequests.has(requestId)) {
+      window.setTimeout(() => {
+        const pending = this.pendingRequests.get(requestId);
+        if (pending) {
           this.pendingRequests.delete(requestId);
           this.closePopup();
-          reject(new Error('Transaction signing timeout'));
+          pending.reject(new Error('Transaction signing timeout'));
         }
       }, 60000);
     });
@@ -242,13 +260,19 @@ class FixoriumWalletConnector {
     }
 
     return new Promise((resolve, reject) => {
-      const requestId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
+      const requestId =
+        'msg_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
 
       this.pendingRequests.set(requestId, { resolve, reject });
 
+      const messageBytes = new TextEncoder().encode(message);
+      let binary = '';
+      messageBytes.forEach((byte) => (binary += String.fromCharCode(byte)));
+
       const params = new URLSearchParams();
       params.append('requestId', requestId);
-      params.append('message', message);
+      params.append('action', 'signMessage');
+      params.append('message', btoa(binary));
       params.append('appName', 'Max Fixorium App');
       params.append('appUrl', window.location.origin);
       params.append('callbackUrl', window.location.origin + '/callback');
@@ -265,6 +289,7 @@ class FixoriumWalletConnector {
       );
 
       if (!this.popupWindow) {
+        this.pendingRequests.delete(requestId);
         reject(new Error('Popup blocked'));
         return;
       }
@@ -272,11 +297,12 @@ class FixoriumWalletConnector {
       window.walletWindow = this.popupWindow;
       this.popupWindow.focus();
 
-      setTimeout(() => {
-        if (this.pendingRequests.has(requestId)) {
+      window.setTimeout(() => {
+        const pending = this.pendingRequests.get(requestId);
+        if (pending) {
           this.pendingRequests.delete(requestId);
           this.closePopup();
-          reject(new Error('Message signing timeout'));
+          pending.reject(new Error('Message signing timeout'));
         }
       }, 60000);
     });
@@ -285,7 +311,12 @@ class FixoriumWalletConnector {
   disconnect(): void {
     this.publicKey = null;
     this.isConnected = false;
+
+    for (const pending of this.pendingRequests.values()) {
+      pending.reject(new Error('Wallet disconnected'));
+    }
     this.pendingRequests.clear();
+
     this.closePopup();
     console.log('🔌 Disconnected from Fixorium Wallet');
   }
@@ -294,7 +325,7 @@ class FixoriumWalletConnector {
     return {
       publicKey: this.publicKey,
       isConnected: this.isConnected,
-      platform: 'web'
+      platform: 'web',
     };
   }
 }
