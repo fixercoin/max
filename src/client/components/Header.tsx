@@ -17,6 +17,8 @@ interface WalletInfo {
   isConnected: boolean;
 }
 
+type SigningPrompt = { open: () => void; cancel: () => void };
+
 // ============================================================
 // FIXORIUM WALLET CONNECTOR
 // ============================================================
@@ -32,6 +34,16 @@ class FixoriumWalletConnector {
   >();
   private popupWindow: Window | null = null;
   private messageHandler: ((event: MessageEvent) => void) | null = null;
+  private signingPromptHandler: ((prompt: SigningPrompt | null) => void) | null = null;
+
+  setSigningPromptHandler(handler: ((prompt: SigningPrompt | null) => void) | null) {
+    this.signingPromptHandler = handler;
+  }
+
+  restoreConnection(publicKey: string) {
+    this.publicKey = publicKey;
+    this.isConnected = true;
+  }
 
   constructor() {
     this.setupMessageListener();
@@ -213,7 +225,22 @@ class FixoriumWalletConnector {
         return;
       }
 
-      this.pendingRequests.set(requestId, { resolve, reject });
+      if (!this.signingPromptHandler || this.pendingRequests.size > 0) {
+        reject(new Error('Another wallet request is already in progress'));
+        return;
+      }
+
+      let timeoutId: number | undefined;
+      let checkInterval: number | undefined;
+      const cleanup = () => {
+        window.clearTimeout(timeoutId);
+        window.clearInterval(checkInterval);
+        this.signingPromptHandler?.(null);
+      };
+      this.pendingRequests.set(requestId, {
+        resolve: (value) => { cleanup(); resolve(value); },
+        reject: (error) => { cleanup(); reject(error); },
+      });
 
       const params = new URLSearchParams();
       params.append('requestId', requestId);
@@ -225,32 +252,51 @@ class FixoriumWalletConnector {
 
       const webUrl = `${FIXORIUM_WALLET_URL}/sign?${params.toString()}`;
 
-      console.log('✍️ Opening Fixorium Wallet for transaction signing...');
-      console.log('   • Request ID:', requestId);
+      this.signingPromptHandler({
+        open: () => {
+          this.signingPromptHandler?.(null);
+          const popup = window.open(
+            webUrl,
+            'FixoriumWallet',
+            'width=420,height=750,menubar=no,toolbar=no,location=no,resizable=yes,scrollbars=yes'
+          );
+          if (!popup) {
+            this.pendingRequests.delete(requestId);
+            cleanup();
+            reject(new Error('Popup blocked. Please allow popups for this site and try again.'));
+            return;
+          }
 
-      this.popupWindow = window.open(
-        webUrl,
-        'FixoriumWallet',
-        'width=420,height=750,menubar=no,toolbar=no,location=no,resizable=yes,scrollbars=yes'
-      );
-
-      if (!this.popupWindow) {
-        this.pendingRequests.delete(requestId);
-        reject(new Error('Popup blocked'));
-        return;
-      }
-
-      window.walletWindow = this.popupWindow;
-      this.popupWindow.focus();
-
-      window.setTimeout(() => {
-        const pending = this.pendingRequests.get(requestId);
-        if (pending) {
-          this.pendingRequests.delete(requestId);
-          this.closePopup();
-          pending.reject(new Error('Transaction signing timeout'));
-        }
-      }, 60000);
+          this.popupWindow = popup;
+          window.walletWindow = popup;
+          popup.focus();
+          checkInterval = window.setInterval(() => {
+            if (popup.closed) {
+              const pending = this.pendingRequests.get(requestId);
+              if (pending) {
+                this.pendingRequests.delete(requestId);
+                this.closePopup();
+                pending.reject(new Error('Wallet signing window was closed'));
+              }
+            }
+          }, 500);
+          timeoutId = window.setTimeout(() => {
+            const pending = this.pendingRequests.get(requestId);
+            if (pending) {
+              this.pendingRequests.delete(requestId);
+              this.closePopup();
+              pending.reject(new Error('Transaction signing timeout'));
+            }
+          }, 60000);
+        },
+        cancel: () => {
+          const pending = this.pendingRequests.get(requestId);
+          if (pending) {
+            this.pendingRequests.delete(requestId);
+            pending.reject(new Error('Transaction signing cancelled'));
+          }
+        },
+      });
     });
   }
 
@@ -343,6 +389,12 @@ const Header: React.FC = () => {
   const [isConnecting, setIsConnecting] = useState(false);
   const [selectedWallet, setSelectedWallet] = useState<string>('fixorium');
   const [showWalletDialog, setShowWalletDialog] = useState(false);
+  const [signingPrompt, setSigningPrompt] = useState<SigningPrompt | null>(null);
+
+  useEffect(() => {
+    fixoriumWallet.setSigningPromptHandler(setSigningPrompt);
+    return () => fixoriumWallet.setSigningPromptHandler(null);
+  }, []);
 
   // Check stored connection on mount
   useEffect(() => {
@@ -351,6 +403,7 @@ const Header: React.FC = () => {
       try {
         const data = JSON.parse(stored);
         if (data.publicKey) {
+          fixoriumWallet.restoreConnection(data.publicKey);
           const walletInfo: WalletInfo = {
             publicKey: data.publicKey,
             provider: fixoriumWallet,
@@ -592,6 +645,21 @@ const Header: React.FC = () => {
 
   return (
     <>
+      {signingPrompt && (
+        <>
+          <div className="wallet-dialog-overlay" />
+          <div className="wallet-dialog signing-dialog" role="dialog" aria-modal="true" aria-labelledby="signing-dialog-title">
+            <div className="wallet-dialog-header">
+              <h3 id="signing-dialog-title">Sign transaction</h3>
+            </div>
+            <div className="wallet-dialog-content">
+              <p>Open Fixorium Wallet to review and sign this transaction. You may need to sign more than once.</p>
+              <button className="wallet-option" onClick={signingPrompt.open}>Open Fixorium Wallet</button>
+              <button className="wallet-option" onClick={signingPrompt.cancel}>Cancel</button>
+            </div>
+          </div>
+        </>
+      )}
       <header className="fixed-header">
         <div className="brand">
           <h1>MAX</h1>

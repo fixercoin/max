@@ -217,6 +217,18 @@ code {
   animation: slideUp 0.3s ease-out;
 }
 
+.signing-dialog {
+  width: min(400px, calc(100% - 32px));
+  min-width: 0;
+}
+
+.signing-dialog p {
+  color: #d0d5e5;
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 4px 4px 12px;
+}
+
 @keyframes fadeIn {
   from {
     opacity: 0;
