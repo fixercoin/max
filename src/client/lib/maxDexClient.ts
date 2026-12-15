@@ -1,6 +1,6 @@
 import * as anchor from "@coral-xyz/anchor";
 import { Program } from "@coral-xyz/anchor";
-import { PublicKey, Keypair, Connection, SystemProgram, SYSVAR_RENT_PUBKEY, Transaction, VersionedTransaction } from "@solana/web3.js";
+import { PublicKey, Keypair, Connection, SystemProgram, Transaction, VersionedTransaction } from "@solana/web3.js";
 import bs58 from "bs58";
 import {
   TOKEN_PROGRAM_ID,
@@ -21,6 +21,8 @@ const SEED_VAULT_A = Buffer.from("vault_a");
 const SEED_VAULT_B = Buffer.from("vault_b");
 const SEED_LP_MINT = Buffer.from("lp_mint");
 const SEED_TOKEN_INFO = Buffer.from("token_info");
+
+const ATTACH_METADATA_ENDPOINT = '/api/attach-metadata';
 
 export function sortMints(a: PublicKey, b: PublicKey): [PublicKey, PublicKey] {
   return Buffer.compare(a.toBuffer(), b.toBuffer()) < 0 ? [a, b] : [b, a];
@@ -137,7 +139,7 @@ export class MaxDexClient {
     return info.owner.equals(TOKEN_2022_PROGRAM_ID) ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
   }
 
-  // ---- deployToken: SPL mint only (metadata handled server-side) ----
+  // ---- deployToken: SPL mint only. Metadata is attached via attachMetadata() ----
 
   async deployToken(
     name: string,
@@ -232,6 +234,57 @@ export class MaxDexClient {
     throw new Error('Token deployment failed: blockhash kept expiring during signing');
   }
 
+  // ---- attachMetadata: backend builds tx, browser wallet signs ----
+
+  async attachMetadata(
+    mint: PublicKey,
+    name: string,
+    symbol: string,
+    uri: string,
+    network: string = 'devnet'
+  ): Promise<string> {
+    const authority = this.provider.wallet.publicKey;
+
+    const res = await fetch(ATTACH_METADATA_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mint: mint.toBase58(),
+        name,
+        symbol,
+        uri,
+        authority: authority.toBase58(),
+        network,
+      }),
+    });
+
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`Metadata backend failed (${res.status}): ${text}`);
+    }
+
+    const { transaction } = await res.json();
+    if (!transaction) throw new Error('Backend did not return a transaction');
+
+    const txBytes = Buffer.from(transaction, 'base64');
+    let tx: any;
+    try {
+      tx = VersionedTransaction.deserialize(txBytes);
+    } catch {
+      tx = Transaction.from(txBytes);
+    }
+
+    const signed = await this.provider.wallet.signTransaction(tx);
+    const raw = signed.serialize();
+    const signature = await this.connection.sendRawTransaction(raw, {
+      skipPreflight: false,
+      maxRetries: 2,
+    });
+    await this.connection.confirmTransaction(signature, 'confirmed');
+    this.lastTx = signature;
+    return signature;
+  }
+
   async getTokenInfo(mint: PublicKey): Promise<any> {
     return this.program.account.tokenInfo.fetch(getTokenInfoAddress(mint));
   }
@@ -281,9 +334,7 @@ export class MaxDexClient {
       this.lastTx = tx;
       return pool;
     } catch (e: any) {
-      if (e.message?.includes('insufficient funds')) {
-        throw new Error('Insufficient SOL for transaction fees and account creation');
-      }
+      if (e.message?.includes('insufficient funds')) throw new Error('Insufficient SOL for transaction fees and account creation');
       throw e;
     }
   }
