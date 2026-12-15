@@ -10,13 +10,26 @@ import {
   getAccount,
   createAssociatedTokenAccountInstruction,
 } from "@solana/spl-token";
+
+// Umi core — publicKey, signerIdentity, KeypairSigner, Umi type live here
 import {
-  createUmi,
   Umi,
   publicKey as umiPublicKey,
   signerIdentity,
   KeypairSigner,
-} from "@metaplex-foundation/umi-bundle-defaults"; // if this import fails, use the two below
+} from "@metaplex-foundation/umi";
+
+// Umi default bundle — only createUmi lives here
+import { createUmi } from "@metaplex-foundation/umi-bundle-defaults";
+
+// Metaplex token metadata plugin + instructions
+import {
+  mplTokenMetadata,
+  createV1,
+  findMetadataPda,
+  TokenStandard,
+} from "@metaplex-foundation/mpl-token-metadata";
+
 import idl from '../../idl.json';
 
 export const DEX_PROGRAM_ID = new PublicKey("G1A5GRXGzLNnfRB7M3XggYdUoFJqFQ81c1tanwqW5zRU");
@@ -144,30 +157,18 @@ export class MaxDexClient {
     return info.owner.equals(TOKEN_2022_PROGRAM_ID) ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
   }
 
-  // ---- Metaplex metadata helper ----
+  // ---- Metaplex metadata helpers ----
 
   private buildUmi(): Umi {
-    // Use the same RPC endpoint the client is connected to
     const umi = createUmi(this.connection.rpcEndpoint, 'confirmed').use(mplTokenMetadata());
 
-    // Build a signer from the wallet. We use the provider wallet's publicKey
-    // and route signing through the wallet adapter so the user approves it.
     const authority = this.provider.wallet.publicKey;
-    const signer: KeypairSigner = {
-      publicKey: umiPublicKey(authority.toBase58()),
-      secretKey: new Uint8Array(), // not used — signing goes through wallet adapter below
-    } as any;
 
-    // Override signer so umi calls the wallet adapter's signTransaction
     const walletSigner = {
       publicKey: umiPublicKey(authority.toBase58()),
       signTransaction: async (tx: any) => {
-        // umi passes transactions as Uint8Array-packed Transaction objects.
-        // We convert to web3.js Transaction, ask the wallet to sign, and
-        // convert back.
-        const { Transaction: Web3Tx, VersionedTransaction: Web3VTx } = await import('@solana/web3.js');
         const raw = tx.serialize ? tx.serialize() : tx;
-        const web3Tx = Web3Tx.from(raw);
+        const web3Tx = Transaction.from(raw);
         const signed = await this.provider.wallet.signTransaction(web3Tx);
         return {
           ...tx,
@@ -191,12 +192,6 @@ export class MaxDexClient {
     symbol: string,
     uri: string
   ): Promise<void> {
-    // Import lazily so apps that never call deployToken-with-uri don't pay
-    // the bundle cost.
-    const { createV1, findMetadataPda, TokenStandard } = await import(
-      '@metaplex-foundation/mpl-token-metadata'
-    );
-
     const umi = this.buildUmi();
     const mintPk = umiPublicKey(mint.toBase58());
 
@@ -238,7 +233,6 @@ export class MaxDexClient {
           } as any)
           .instruction();
 
-    // Build the deploy instruction once
     const deployInstruction = await this.program.methods
       .deployToken(name, symbol, decimals, new anchor.BN(initialSupply))
       .accounts({
@@ -262,8 +256,6 @@ export class MaxDexClient {
       ? [configInstruction, deployInstruction]
       : [deployInstruction];
 
-    // Retry loop: fetch a fresh blockhash for every attempt so it cannot
-    // expire while the wallet popup is waiting for user approval.
     for (let attempt = 0; attempt < 3; attempt++) {
       const { blockhash, lastValidBlockHeight } =
         await this.connection.getLatestBlockhash('confirmed');
@@ -274,7 +266,6 @@ export class MaxDexClient {
       });
       tx.add(...instructions);
 
-      // Mint keypair signs first, then the wallet adds the authority signature.
       tx.partialSign(mintKeypair);
       const signed = await this.provider.wallet.signTransaction(tx);
 
@@ -292,8 +283,6 @@ export class MaxDexClient {
 
         this.lastTx = signature;
 
-        // If a metadata URI was supplied, attach Metaplex metadata now that
-        // the mint exists. This creates the PDA that Solana Explorer reads.
         if (metadataUri && metadataUri.length > 0) {
           try {
             await this.attachMetaplexMetadata(
@@ -303,7 +292,6 @@ export class MaxDexClient {
               metadataUri
             );
           } catch (metaErr: any) {
-            // Mint is deployed; surface metadata failure without losing the mint.
             console.warn('[deployToken] metadata attach failed:', metaErr);
             throw new Error(
               `Token minted at ${mintKeypair.publicKey.toBase58()} but metadata attach failed: ${metaErr?.message || metaErr}`
