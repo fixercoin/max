@@ -10,27 +10,6 @@ import {
   getAccount,
   createAssociatedTokenAccountInstruction,
 } from "@solana/spl-token";
-
-// Umi core — publicKey, signerIdentity, KeypairSigner, Umi type live here
-import {
-  Umi,
-  publicKey as umiPublicKey,
-  signerIdentity,
-  KeypairSigner,
-  percentAmount,
-} from "@metaplex-foundation/umi";
-
-// Umi default bundle — only createUmi lives here
-import { createUmi } from "@metaplex-foundation/umi-bundle-defaults";
-
-// Metaplex token metadata plugin + instructions
-import {
-  mplTokenMetadata,
-  createV1,
-  findMetadataPda,
-  TokenStandard,
-} from "@metaplex-foundation/mpl-token-metadata";
-
 import idl from '../../idl.json';
 
 export const DEX_PROGRAM_ID = new PublicKey("G1A5GRXGzLNnfRB7M3XggYdUoFJqFQ81c1tanwqW5zRU");
@@ -158,67 +137,13 @@ export class MaxDexClient {
     return info.owner.equals(TOKEN_2022_PROGRAM_ID) ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
   }
 
-  // ---- Metaplex metadata helpers ----
-
-  private buildUmi(): Umi {
-    const umi = createUmi(this.connection.rpcEndpoint, 'confirmed').use(mplTokenMetadata());
-
-    const authority = this.provider.wallet.publicKey;
-
-    const walletSigner = {
-      publicKey: umiPublicKey(authority.toBase58()),
-      signTransaction: async (tx: any) => {
-        const raw = tx.serialize ? tx.serialize() : tx;
-        const web3Tx = Transaction.from(raw);
-        const signed = await this.provider.wallet.signTransaction(web3Tx);
-        return {
-          ...tx,
-          signatures: signed.signatures.map((s: any) => Uint8Array.from(s.signature)),
-        };
-      },
-      signAllTransactions: async (txs: any[]) => {
-        const out = [];
-        for (const t of txs) out.push(await walletSigner.signTransaction(t));
-        return out;
-      },
-    };
-
-    umi.use(signerIdentity(walletSigner as any));
-    return umi;
-  }
-
-  private async attachMetaplexMetadata(
-    mint: PublicKey,
-    name: string,
-    symbol: string,
-    uri: string
-  ): Promise<void> {
-    const umi = this.buildUmi();
-    const mintPk = umiPublicKey(mint.toBase58());
-
-    const tx = await createV1(umi, {
-      mint: mintPk,
-      authority: umi.identity,
-      payer: umi.identity,
-      updateAuthority: umi.identity,
-      name,
-      symbol,
-      uri,
-      sellerFeeBasisPoints: percentAmount(0),
-      tokenStandard: TokenStandard.Fungible,
-    }).sendAndConfirm(umi);
-
-    this.lastTx = bs58.encode(tx.signature);
-  }
-
-  // ---- deployToken with optional Metaplex metadata ----
+  // ---- deployToken: SPL mint only (metadata handled server-side) ----
 
   async deployToken(
     name: string,
     symbol: string,
     decimals: number,
-    initialSupply: number,
-    metadataUri?: string
+    initialSupply: number
   ): Promise<PublicKey> {
     const authority = this.provider.wallet.publicKey;
     const mintKeypair = Keypair.generate();
@@ -284,23 +209,6 @@ export class MaxDexClient {
         );
 
         this.lastTx = signature;
-
-        if (metadataUri && metadataUri.length > 0) {
-          try {
-            await this.attachMetaplexMetadata(
-              mintKeypair.publicKey,
-              name,
-              symbol,
-              metadataUri
-            );
-          } catch (metaErr: any) {
-            console.warn('[deployToken] metadata attach failed:', metaErr);
-            throw new Error(
-              `Token minted at ${mintKeypair.publicKey.toBase58()} but metadata attach failed: ${metaErr?.message || metaErr}`
-            );
-          }
-        }
-
         return mintKeypair.publicKey;
       } catch (e: any) {
         const msg = e?.message || '';
@@ -329,32 +237,18 @@ export class MaxDexClient {
   }
 
   async createPool(tokenA: PublicKey, tokenB: PublicKey, feeBps: number): Promise<PublicKey> {
-    if (!tokenA || !tokenB) {
-      throw new Error('Token addresses are required');
-    }
-
-    if (tokenA.toString() === tokenB.toString()) {
-      throw new Error('Cannot create pool with same token for both pairs');
-    }
-
-    if (feeBps < 0 || feeBps > 10000) {
-      throw new Error('Fee must be between 0 and 10000 basis points');
-    }
+    if (!tokenA || !tokenB) throw new Error('Token addresses are required');
+    if (tokenA.toString() === tokenB.toString()) throw new Error('Cannot create pool with same token for both pairs');
+    if (feeBps < 0 || feeBps > 10000) throw new Error('Fee must be between 0 and 10000 basis points');
 
     const tokenAValidation = await this.validateTokenExists(tokenA);
-    if (!tokenAValidation.exists) {
-      throw new Error(`Token A does not exist: ${tokenAValidation.error}`);
-    }
+    if (!tokenAValidation.exists) throw new Error(`Token A does not exist: ${tokenAValidation.error}`);
 
     const tokenBValidation = await this.validateTokenExists(tokenB);
-    if (!tokenBValidation.exists) {
-      throw new Error(`Token B does not exist: ${tokenBValidation.error}`);
-    }
+    if (!tokenBValidation.exists) throw new Error(`Token B does not exist: ${tokenBValidation.error}`);
 
     const exists = await this.poolExists(tokenA, tokenB);
-    if (exists) {
-      throw new Error('Pool for this token pair already exists');
-    }
+    if (exists) throw new Error('Pool for this token pair already exists');
 
     const [mintA, mintB] = sortMints(tokenA, tokenB);
     const pool = getPoolAddressFor(mintA, mintB);
@@ -429,11 +323,8 @@ export class MaxDexClient {
     minLp: number = 0
   ): Promise<string> {
     const userPublicKey = this.provider.wallet.publicKey;
-
     const validation = await this.validateLiquidityAddition(tokenA, tokenB, amountA, amountB, userPublicKey);
-    if (!validation.valid) {
-      throw new Error(validation.error || 'Liquidity validation failed');
-    }
+    if (!validation.valid) throw new Error(validation.error || 'Liquidity validation failed');
 
     const poolAccount = await this.program.account.pool.fetch(pool) as any;
     const sameOrder = tokenA.equals(poolAccount.mintA);
@@ -442,21 +333,17 @@ export class MaxDexClient {
 
     try {
       const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
-
       const tx = await this.executeRpcWithTimeout(
         this.program.methods
           .addLiquidity(new anchor.BN(onChainAmountA), new anchor.BN(onChainAmountB), new anchor.BN(minLp))
           .accounts({ user: userPublicKey, ...accounts } as any)
           .rpc()
       );
-
       await this.confirmTx(tx);
       this.lastTx = tx;
       return tx;
     } catch (e: any) {
-      if (e.message?.includes('insufficient funds')) {
-        throw new Error('Insufficient SOL for transaction fees');
-      }
+      if (e.message?.includes('insufficient funds')) throw new Error('Insufficient SOL for transaction fees');
       throw e;
     }
   }
@@ -467,21 +354,17 @@ export class MaxDexClient {
 
     try {
       const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
-
       const tx = await this.executeRpcWithTimeout(
         this.program.methods
           .removeLiquidity(new anchor.BN(lpAmount), new anchor.BN(minA), new anchor.BN(minB))
           .accounts({ user: userPublicKey, ...accounts } as any)
           .rpc()
       );
-
       await this.confirmTx(tx);
       this.lastTx = tx;
       return tx;
     } catch (e: any) {
-      if (e.message?.includes('insufficient funds')) {
-        throw new Error('Insufficient SOL for transaction fees');
-      }
+      if (e.message?.includes('insufficient funds')) throw new Error('Insufficient SOL for transaction fees');
       throw e;
     }
   }
@@ -494,39 +377,25 @@ export class MaxDexClient {
     minAmountOut: number
   ): Promise<string> {
     const userPublicKey = this.provider.wallet.publicKey;
-
-    const validation = await this.validateSwapPossibility(
-      pool,
-      tokenIn,
-      tokenOut,
-      amountIn,
-      userPublicKey
-    );
-
-    if (!validation.valid) {
-      throw new Error(validation.error || 'Swap validation failed');
-    }
+    const validation = await this.validateSwapPossibility(pool, tokenIn, tokenOut, amountIn, userPublicKey);
+    if (!validation.valid) throw new Error(validation.error || 'Swap validation failed');
 
     const poolAccount = await this.program.account.pool.fetch(pool) as any;
     const aToB = tokenIn.equals(poolAccount.mintA);
 
     try {
       const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
-
       const tx = await this.executeRpcWithTimeout(
         this.program.methods
           .swap(new anchor.BN(amountIn), new anchor.BN(minAmountOut), aToB)
           .accounts({ user: userPublicKey, ...accounts } as any)
           .rpc()
       );
-
       await this.confirmTx(tx);
       this.lastTx = tx;
       return tx;
     } catch (e: any) {
-      if (e.message?.includes('insufficient funds')) {
-        throw new Error('Insufficient SOL for transaction fees');
-      }
+      if (e.message?.includes('insufficient funds')) throw new Error('Insufficient SOL for transaction fees');
       throw e;
     }
   }
@@ -562,14 +431,11 @@ export class MaxDexClient {
           } as any)
           .rpc()
       );
-
       await this.confirmTx(tx);
       this.lastTx = tx;
       return tx;
     } catch (e: any) {
-      if (e.message?.includes('insufficient funds')) {
-        throw new Error('Insufficient SOL for transaction fees');
-      }
+      if (e.message?.includes('insufficient funds')) throw new Error('Insufficient SOL for transaction fees');
       throw e;
     }
   }
@@ -611,9 +477,7 @@ export class MaxDexClient {
             totalLp: poolData.lpSupply.toNumber(),
             fee: poolData.feeBps,
           });
-        } catch (e) {
-          // Pool doesn't exist yet
-        }
+        } catch (e) { /* pool doesn't exist */ }
       }
     }
     return pools;
@@ -628,11 +492,7 @@ export class MaxDexClient {
       const programId = await this.getTokenProgramId(mint);
       const ata = getAssociatedTokenAddressSync(mint, owner, false, programId, ASSOCIATED_TOKEN_PROGRAM_ID);
       const accountInfo = await this.connection.getAccountInfo(ata);
-
-      if (!accountInfo) {
-        return 0;
-      }
-
+      if (!accountInfo) return 0;
       const account = await getAccount(this.connection, ata, 'confirmed', programId);
       return Number(account.amount);
     } catch (e) {
@@ -646,7 +506,6 @@ export class MaxDexClient {
     const ata = getAssociatedTokenAddressSync(mint, owner, false, programId, ASSOCIATED_TOKEN_PROGRAM_ID);
     const accountInfo = await this.connection.getAccountInfo(ata);
     if (!accountInfo) return null;
-
     const account = await getAccount(this.connection, ata, 'confirmed', programId);
     return { amount: Number(account.amount) };
   }
@@ -668,10 +527,7 @@ export class MaxDexClient {
     const programId = await this.getTokenProgramId(mint);
     const ata = getAssociatedTokenAddressSync(mint, owner, false, programId, ASSOCIATED_TOKEN_PROGRAM_ID);
     const accountInfo = await this.connection.getAccountInfo(ata);
-
-    if (accountInfo) {
-      return ata;
-    }
+    if (accountInfo) return ata;
 
     const transaction = new anchor.web3.Transaction().add(
       createAssociatedTokenAccountInstruction(
@@ -683,7 +539,6 @@ export class MaxDexClient {
         ASSOCIATED_TOKEN_PROGRAM_ID
       )
     );
-
     await this.provider.sendAndConfirm(transaction);
     return ata;
   }
@@ -697,26 +552,16 @@ export class MaxDexClient {
   ): Promise<{ valid: boolean; error?: string }> {
     try {
       const poolAccount = await this.program.account.pool.fetch(pool) as any;
-
       const isAtoB = tokenIn.equals(poolAccount.mintA);
-      if (!isAtoB && !tokenIn.equals(poolAccount.mintB)) {
-        return { valid: false, error: 'Input token is not part of this pool' };
-      }
-      if (!tokenOut.equals(isAtoB ? poolAccount.mintB : poolAccount.mintA)) {
-        return { valid: false, error: 'Output token is not part of this pool' };
-      }
+      if (!isAtoB && !tokenIn.equals(poolAccount.mintB)) return { valid: false, error: 'Input token is not part of this pool' };
+      if (!tokenOut.equals(isAtoB ? poolAccount.mintB : poolAccount.mintA)) return { valid: false, error: 'Output token is not part of this pool' };
 
       const reserveIn = isAtoB ? poolAccount.reserveA : poolAccount.reserveB;
       const reserveOut = isAtoB ? poolAccount.reserveB : poolAccount.reserveA;
-
-      if (reserveIn.isZero() || reserveOut.isZero()) {
-        return { valid: false, error: 'Pool has no liquidity' };
-      }
+      if (reserveIn.isZero() || reserveOut.isZero()) return { valid: false, error: 'Pool has no liquidity' };
 
       const userBalance = await this.getTokenBalance(tokenIn, userPublicKey);
-      if (userBalance < amountIn) {
-        return { valid: false, error: `Insufficient balance. Have: ${userBalance}, Need: ${amountIn}` };
-      }
+      if (userBalance < amountIn) return { valid: false, error: `Insufficient balance. Have: ${userBalance}, Need: ${amountIn}` };
 
       return { valid: true };
     } catch (e: any) {
@@ -727,9 +572,7 @@ export class MaxDexClient {
   async validateTokenExists(mint: PublicKey): Promise<{ exists: boolean; error?: string }> {
     try {
       const accountInfo = await this.connection.getAccountInfo(mint);
-      if (!accountInfo) {
-        return { exists: false, error: 'Token mint does not exist' };
-      }
+      if (!accountInfo) return { exists: false, error: 'Token mint does not exist' };
       return { exists: true };
     } catch (e: any) {
       return { exists: false, error: e.message || 'Failed to validate token' };
@@ -740,9 +583,7 @@ export class MaxDexClient {
     try {
       const poolAccount = await this.program.account.pool.fetch(this.getPoolAddress(tokenA, tokenB));
       return !!poolAccount;
-    } catch (e) {
-      return false;
-    }
+    } catch (e) { return false; }
   }
 
   async validateLiquidityAddition(
@@ -754,15 +595,9 @@ export class MaxDexClient {
   ): Promise<{ valid: boolean; error?: string }> {
     try {
       const balanceA = await this.getTokenBalance(tokenA, userPublicKey);
-      if (balanceA < amountA) {
-        return { valid: false, error: `Insufficient tokenA balance. Have: ${balanceA}, Need: ${amountA}` };
-      }
-
+      if (balanceA < amountA) return { valid: false, error: `Insufficient tokenA balance. Have: ${balanceA}, Need: ${amountA}` };
       const balanceB = await this.getTokenBalance(tokenB, userPublicKey);
-      if (balanceB < amountB) {
-        return { valid: false, error: `Insufficient tokenB balance. Have: ${balanceB}, Need: ${amountB}` };
-      }
-
+      if (balanceB < amountB) return { valid: false, error: `Insufficient tokenB balance. Have: ${balanceB}, Need: ${amountB}` };
       return { valid: true };
     } catch (e: any) {
       return { valid: false, error: e.message || 'Failed to validate liquidity addition' };
