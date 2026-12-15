@@ -7,9 +7,6 @@ const SOLANA_RPC_ENDPOINTS = {
   devnet: 'https://api.devnet.solana.com',
 } as const;
 
-// Set this to your backend upload endpoint. If you want to test quickly
-// without a backend, set REACT_APP_ALLOW_DIRECT_PINATA=true and REACT_APP_PINATA_JWT
-// (NOT recommended for production — the JWT will be visible in the browser).
 const IPFS_UPLOAD_ENDPOINT = '/api/upload-ipfs';
 const ALLOW_DIRECT_PINATA = process.env.REACT_APP_ALLOW_DIRECT_PINATA === 'true';
 const DIRECT_PINATA_JWT = process.env.REACT_APP_PINATA_JWT;
@@ -47,7 +44,6 @@ const DeployTokenPage: React.FC = () => {
   const [selectedMintAuthority, setSelectedMintAuthority] = useState<string>('wallet');
   const [showSettings, setShowSettings] = useState(false);
 
-  // Hydrate deployed tokens from localStorage on mount
   useEffect(() => {
     try {
       const stored = localStorage.getItem('MAX_deployed');
@@ -101,28 +97,20 @@ const DeployTokenPage: React.FC = () => {
     }
   };
 
-  // ---- IPFS upload helpers ----
-
   const uploadFileToIPFS = async (file: File): Promise<string> => {
     const formData = new FormData();
     formData.append('file', file);
 
-    // Preferred: your backend proxy (keeps the JWT server-side)
     if (!ALLOW_DIRECT_PINATA) {
-      const res = await fetch(IPFS_UPLOAD_ENDPOINT, {
-        method: 'POST',
-        body: formData,
-      });
+      const res = await fetch(IPFS_UPLOAD_ENDPOINT, { method: 'POST', body: formData });
       if (!res.ok) {
         const text = await res.text();
         throw new Error(`IPFS upload failed (${res.status}): ${text}`);
       }
       const data = await res.json();
-      // Backend should return { ipfsUri: "ipfs://..." } or { url: "https://gateway..." }
       return data.ipfsUri || data.url;
     }
 
-    // Fallback: direct Pinata (dev only, exposes JWT)
     if (!DIRECT_PINATA_JWT) {
       throw new Error('REACT_APP_PINATA_JWT not set but REACT_APP_ALLOW_DIRECT_PINATA=true');
     }
@@ -153,8 +141,6 @@ const DeployTokenPage: React.FC = () => {
     return uri;
   };
 
-  // ---- Deploy ----
-
   const handleDeployToken = async () => {
     if (!wallet) {
       alert('CONNECT WALLET FIRST');
@@ -166,21 +152,18 @@ const DeployTokenPage: React.FC = () => {
     setLastDeployment(null);
 
     try {
-      // 1. Upload logo to IPFS (if provided)
       let logoUri: string | null = null;
       if (tokenLogoFile) {
         setStatus('UPLOADING LOGO TO IPFS...');
         logoUri = await uploadFileToIPFS(tokenLogoFile);
       }
 
-      // 2. Upload banner to IPFS (optional, not in Metaplex standard but we keep it)
       let bannerUri: string | null = null;
       if (tokenBannerFile) {
         setStatus('UPLOADING BANNER TO IPFS...');
         bannerUri = await uploadFileToIPFS(tokenBannerFile);
       }
 
-      // 3. Build Metaplex-compliant metadata JSON
       setStatus('UPLOADING METADATA JSON TO IPFS...');
       const metadataJson: Record<string, any> = {
         name: tokenName,
@@ -194,12 +177,9 @@ const DeployTokenPage: React.FC = () => {
           category: 'token',
         },
       };
-      if (bannerUri) {
-        metadataJson.banner = ipfsToGateway(bannerUri);
-      }
+      if (bannerUri) metadataJson.banner = ipfsToGateway(bannerUri);
       const metadataUri = await uploadJsonToIPFS(metadataJson);
 
-      // 4. Deploy token with metadata URI
       setStatus('PREPARING TOKEN DEPLOYMENT...');
       const rpcEndpoint = SOLANA_RPC_ENDPOINTS[selectedNetwork as keyof typeof SOLANA_RPC_ENDPOINTS];
       let client = dexClient;
@@ -212,14 +192,12 @@ const DeployTokenPage: React.FC = () => {
       setStatus('DEPLOYING TOKEN VIA MAX DEX PROGRAM...');
       const initialSupply = tokenSupply * Math.pow(10, tokenDecimals);
 
-      // NOTE: deployToken must accept `uri` as 5th arg to attach metadata.
-      // If your current client doesn't, see the note below the code.
-      const mintAddress = await (client as any).deployToken(
+      // deployToken no longer takes metadataUri — SPL mint only.
+      const mintAddress = await client.deployToken(
         tokenName,
         tokenSymbol,
         tokenDecimals,
-        initialSupply,
-        metadataUri
+        initialSupply
       );
       const tokenInfoAddress = client.getTokenInfoAddress(mintAddress);
       const mintStr = mintAddress.toString();
@@ -259,16 +237,16 @@ const DeployTokenPage: React.FC = () => {
       setLastDeployment(deployment);
 
       setStatus(
-        `TOKEN DEPLOYED VIA MAX DEX\n` +
+        `TOKEN MINT DEPLOYED VIA MAX DEX\n` +
         `MINT: ${mintStr}\n` +
         `TOKEN INFO: ${tokenInfoStr}\n` +
         `METADATA URI: ${metadataUri}\n` +
         `SUPPLY: ${tokenSupply.toLocaleString()} ${tokenSymbol}\n` +
         `NETWORK: ${selectedNetwork.toUpperCase()}\n` +
+        `NOTE: Run scripts/attach-metadata.js to attach metadata so Explorer shows name/logo\n` +
         `VIEW TOKEN ON EXPLORER: ${explorerUrl}`
       );
 
-      // Reset form
       setTokenName('MAX TOKEN');
       setTokenSymbol('MAX');
       setTokenDecimals(6);
@@ -299,8 +277,6 @@ const DeployTokenPage: React.FC = () => {
     <div className="deploy-token-full-width">
       <div className="main-card">
         <div className="two-columns-container">
-
-          {/* LEFT COLUMN - RECENT DEPLOYMENTS */}
           <div className="left-column">
             {deployedTokens.length > 0 ? (
               <div className="recent-card">
@@ -316,12 +292,7 @@ const DeployTokenPage: React.FC = () => {
                       <div className="recent-details">
                         <div className="recent-name">{token.name}</div>
                         <div className="recent-supply">{token.totalSupply?.toLocaleString()} SUPPLY</div>
-                        <a
-                          className="recent-link"
-                          href={`https://explorer.solana.com/address/${token.mint}?cluster=${token.network}`}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
+                        <a className="recent-link" href={`https://explorer.solana.com/address/${token.mint}?cluster=${token.network}`} target="_blank" rel="noreferrer">
                           {token.mint.slice(0, 4)}...{token.mint.slice(-4)}
                         </a>
                       </div>
@@ -337,17 +308,11 @@ const DeployTokenPage: React.FC = () => {
             )}
           </div>
 
-          {/* RIGHT COLUMN - TOKEN CONFIGURATION */}
           <div className="right-column">
-
             <div className="info-section">
               <div className="details-header">
                 <div className="info-section-header">TOKEN DETAILS</div>
-                <button
-                  className="settings-toggle-btn"
-                  onClick={() => setShowSettings(!showSettings)}
-                  title="Toggle settings"
-                >
+                <button className="settings-toggle-btn" onClick={() => setShowSettings(!showSettings)} title="Toggle settings">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <circle cx="12" cy="12" r="3"></circle>
                     <path d="M12 1v6m0 6v6m4.22-15.22l-4.24 4.24m-4.24 4.24l-4.24 4.24m14.9 2.9l-4.24-4.24m-4.24-4.24l-4.24-4.24"></path>
@@ -359,48 +324,29 @@ const DeployTokenPage: React.FC = () => {
                 <div className="settings-panel">
                   <div className="form-group">
                     <label className="form-label">TOKEN PRESET</label>
-                    <select
-                      className="form-select"
-                      value={selectedPreset}
-                      onChange={(e) => handlePresetChange(e.target.value)}
-                    >
+                    <select className="form-select" value={selectedPreset} onChange={(e) => handlePresetChange(e.target.value)}>
                       <option value="custom">CUSTOM TOKEN</option>
                       <option value="meme">MEME TOKEN</option>
                       <option value="utility">UTILITY TOKEN</option>
                       <option value="governance">GOVERNANCE TOKEN</option>
                     </select>
                   </div>
-
                   <div className="form-group">
                     <label className="form-label">NETWORK</label>
-                    <select
-                      className="form-select"
-                      value={selectedNetwork}
-                      onChange={(e) => setSelectedNetwork(e.target.value)}
-                    >
+                    <select className="form-select" value={selectedNetwork} onChange={(e) => setSelectedNetwork(e.target.value)}>
                       <option value="devnet">DEVNET TEST</option>
                     </select>
                   </div>
-
                   <div className="form-group">
                     <label className="form-label">TOKEN STANDARD</label>
-                    <select
-                      className="form-select"
-                      value={selectedTokenStandard}
-                      onChange={(e) => setSelectedTokenStandard(e.target.value)}
-                    >
+                    <select className="form-select" value={selectedTokenStandard} onChange={(e) => setSelectedTokenStandard(e.target.value)}>
                       <option value="spl">SPL TOKEN</option>
                       <option value="spl2022">SPL TOKEN 2022</option>
                     </select>
                   </div>
-
                   <div className="form-group">
                     <label className="form-label">MINT AUTHORITY</label>
-                    <select
-                      className="form-select"
-                      value={selectedMintAuthority}
-                      onChange={(e) => setSelectedMintAuthority(e.target.value)}
-                    >
+                    <select className="form-select" value={selectedMintAuthority} onChange={(e) => setSelectedMintAuthority(e.target.value)}>
                       <option value="wallet">CURRENT WALLET</option>
                       <option value="multisig">MULTI-SIG COMING SOON</option>
                       <option value="timelock">TIME-LOCK COMING SOON</option>
@@ -452,56 +398,25 @@ const DeployTokenPage: React.FC = () => {
               <div className="token-details-grid">
                 <div className="form-group">
                   <label className="form-label">TOKEN NAME</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    value={tokenName}
-                    onChange={(e) => setTokenName(e.target.value.toUpperCase())}
-                    placeholder="Enter token name"
-                  />
+                  <input type="text" className="form-input" value={tokenName} onChange={(e) => setTokenName(e.target.value.toUpperCase())} placeholder="Enter token name" />
                 </div>
                 <div className="form-group">
                   <label className="form-label">SYMBOL</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    value={tokenSymbol}
-                    onChange={(e) => setTokenSymbol(e.target.value.toUpperCase())}
-                    placeholder="Enter symbol"
-                  />
+                  <input type="text" className="form-input" value={tokenSymbol} onChange={(e) => setTokenSymbol(e.target.value.toUpperCase())} placeholder="Enter symbol" />
                 </div>
                 <div className="form-group">
                   <label className="form-label">DECIMALS</label>
-                  <input
-                    type="number"
-                    className="form-input"
-                    value={tokenDecimals}
-                    onChange={(e) => setTokenDecimals(parseInt(e.target.value))}
-                    min="0"
-                    max="9"
-                  />
+                  <input type="number" className="form-input" value={tokenDecimals} onChange={(e) => setTokenDecimals(parseInt(e.target.value))} min="0" max="9" />
                 </div>
                 <div className="form-group">
                   <label className="form-label">TOTAL SUPPLY</label>
-                  <input
-                    type="number"
-                    className="form-input"
-                    value={tokenSupply}
-                    onChange={(e) => setTokenSupply(parseInt(e.target.value))}
-                    min="1"
-                  />
+                  <input type="number" className="form-input" value={tokenSupply} onChange={(e) => setTokenSupply(parseInt(e.target.value))} min="1" />
                 </div>
               </div>
 
               <div className="form-group" style={{ padding: '0 20px' }}>
                 <label className="form-label">DESCRIPTION</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  value={tokenDescription}
-                  onChange={(e) => setTokenDescription(e.target.value)}
-                  placeholder="Token description"
-                />
+                <input type="text" className="form-input" value={tokenDescription} onChange={(e) => setTokenDescription(e.target.value)} placeholder="Token description" />
               </div>
 
               <div className="supply-options-section">
@@ -514,11 +429,7 @@ const DeployTokenPage: React.FC = () => {
               </div>
 
               <div className="action-buttons-section">
-                <button
-                  className="action-btn deploy-btn"
-                  onClick={handleDeployToken}
-                  disabled={isDeploying}
-                >
+                <button className="action-btn deploy-btn" onClick={handleDeployToken} disabled={isDeploying}>
                   {isDeploying ? 'DEPLOYING...' : 'DEPLOY TOKEN ON MAX DEX'}
                 </button>
               </div>
@@ -534,42 +445,14 @@ const DeployTokenPage: React.FC = () => {
                 <div className="success-card">
                   <div className="success-header">✓ TOKEN DEPLOYED SUCCESSFULLY</div>
                   <div className="success-body">
-                    <div className="info-row">
-                      <span className="info-label">NAME</span>
-                      <span className="info-value">{lastDeployment.name}</span>
-                    </div>
-                    <div className="info-row">
-                      <span className="info-label">SYMBOL</span>
-                      <span className="info-value">{lastDeployment.symbol}</span>
-                    </div>
-                    <div className="info-row">
-                      <span className="info-label">SUPPLY</span>
-                      <span className="info-value highlight">
-                        {lastDeployment.supply.toLocaleString()} {lastDeployment.symbol}
-                      </span>
-                    </div>
-                    <div className="info-row">
-                      <span className="info-label">DECIMALS</span>
-                      <span className="info-value">{lastDeployment.decimals}</span>
-                    </div>
-                    <div className="info-row">
-                      <span className="info-label">NETWORK</span>
-                      <span className="info-value">{lastDeployment.network.toUpperCase()}</span>
-                    </div>
-                    <div className="info-row">
-                      <span className="info-label">MINT ADDRESS</span>
-                      <span className="info-value mono">{lastDeployment.mint}</span>
-                    </div>
-                    <div className="info-row">
-                      <span className="info-label">METADATA URI</span>
-                      <span className="info-value mono">{lastDeployment.metadataUri}</span>
-                    </div>
-                    <a
-                      className="explorer-link"
-                      href={lastDeployment.explorerUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
+                    <div className="info-row"><span className="info-label">NAME</span><span className="info-value">{lastDeployment.name}</span></div>
+                    <div className="info-row"><span className="info-label">SYMBOL</span><span className="info-value">{lastDeployment.symbol}</span></div>
+                    <div className="info-row"><span className="info-label">SUPPLY</span><span className="info-value highlight">{lastDeployment.supply.toLocaleString()} {lastDeployment.symbol}</span></div>
+                    <div className="info-row"><span className="info-label">DECIMALS</span><span className="info-value">{lastDeployment.decimals}</span></div>
+                    <div className="info-row"><span className="info-label">NETWORK</span><span className="info-value">{lastDeployment.network.toUpperCase()}</span></div>
+                    <div className="info-row"><span className="info-label">MINT ADDRESS</span><span className="info-value mono">{lastDeployment.mint}</span></div>
+                    <div className="info-row"><span className="info-label">METADATA URI</span><span className="info-value mono">{lastDeployment.metadataUri}</span></div>
+                    <a className="explorer-link" href={lastDeployment.explorerUrl} target="_blank" rel="noreferrer">
                       VIEW TOKEN ON SOLANA EXPLORER →
                     </a>
                   </div>
@@ -582,54 +465,27 @@ const DeployTokenPage: React.FC = () => {
                   NETWORK: SOLANA DEVNET (TEST ONLY) -
                   FEE: 0.05 DEVNET SOL -
                   LOGO & METADATA UPLOADED TO IPFS -
-                  VERIFIED BY MAX DEX
+                  METADATA ATTACH: RUN scripts/attach-metadata.js
                 </div>
               </div>
             </div>
 
             <div className="info-section">
               <div className="info-section-header">TOKEN INFORMATION</div>
-              <div className="info-row">
-                <span className="info-label">TOKEN NAME</span>
-                <span className="info-value">{tokenName}</span>
-              </div>
-              <div className="info-row">
-                <span className="info-label">TOKEN SYMBOL</span>
-                <span className="info-value">{tokenSymbol}</span>
-              </div>
-              <div className="info-row">
-                <span className="info-label">DECIMALS</span>
-                <span className="info-value">{tokenDecimals}</span>
-              </div>
-              <div className="info-row">
-                <span className="info-label">TOTAL SUPPLY</span>
-                <span className="info-value highlight">{tokenSupply.toLocaleString()} {tokenSymbol}</span>
-              </div>
-              <div className="info-row">
-                <span className="info-label">NETWORK</span>
-                <span className="info-value">{selectedNetwork.toUpperCase()}</span>
-              </div>
-              <div className="info-row">
-                <span className="info-label">TOKEN STANDARD</span>
-                <span className="info-value">{selectedTokenStandard.toUpperCase()}</span>
-              </div>
-              <div className="info-row">
-                <span className="info-label">ESTIMATED COST</span>
-                <span className="info-value">0.05 DEVNET SOL</span>
-              </div>
+              <div className="info-row"><span className="info-label">TOKEN NAME</span><span className="info-value">{tokenName}</span></div>
+              <div className="info-row"><span className="info-label">TOKEN SYMBOL</span><span className="info-value">{tokenSymbol}</span></div>
+              <div className="info-row"><span className="info-label">DECIMALS</span><span className="info-value">{tokenDecimals}</span></div>
+              <div className="info-row"><span className="info-label">TOTAL SUPPLY</span><span className="info-value highlight">{tokenSupply.toLocaleString()} {tokenSymbol}</span></div>
+              <div className="info-row"><span className="info-label">NETWORK</span><span className="info-value">{selectedNetwork.toUpperCase()}</span></div>
+              <div className="info-row"><span className="info-label">TOKEN STANDARD</span><span className="info-value">{selectedTokenStandard.toUpperCase()}</span></div>
+              <div className="info-row"><span className="info-label">ESTIMATED COST</span><span className="info-value">0.05 DEVNET SOL</span></div>
             </div>
           </div>
         </div>
       </div>
 
       <style>{`
-        .deploy-token-full-width {
-          width: 100%;
-          min-height: 100vh;
-          background: linear-gradient(135deg, #0f1419 0%, #151d28 100%);
-          padding: 0;
-          margin: 0;
-        }
+        .deploy-token-full-width { width: 100%; min-height: 100vh; background: linear-gradient(135deg, #0f1419 0%, #151d28 100%); padding: 0; margin: 0; }
         .main-card { width: 100%; background: rgba(12, 17, 26, 0.95); border-radius: 0; border: none; min-height: 100vh; }
         .two-columns-container { display: flex; width: 100%; gap: 0; }
         .left-column { display: block; flex: 0 0 300px; padding: 30px 20px; border-right: 1px solid #232a36; background: rgba(12, 17, 26, 0.8); min-height: 100vh; }
