@@ -1,0 +1,67 @@
+// functions/api/attach-metadata.js
+// Builds an unsigned Metaplex createV1 transaction for an existing mint.
+// The browser wallet signs it, so the user's wallet stays the mint authority.
+
+import {
+  createV1,
+  mplTokenMetadata,
+  TokenStandard,
+} from "@metaplex-foundation/mpl-token-metadata";
+import {
+  publicKey,
+  percentAmount,
+  signerIdentity,
+  createNoopSigner,
+} from "@metaplex-foundation/umi";
+import { createUmi } from "@metaplex-foundation/umi-bundle-defaults";
+
+const RPC_BY_NETWORK = {
+  devnet: "https://api.devnet.solana.com",
+  mainnet: "https://api.mainnet-beta.solana.com",
+  "mainnet-beta": "https://api.mainnet-beta.solana.com",
+};
+
+export async function onRequestPost({ request }) {
+  try {
+    const body = await request.json();
+    const { mint, name, symbol, uri, authority, network } = body;
+
+    if (!mint || !name || !symbol || !uri || !authority) {
+      return json({ error: "Missing required fields: mint, name, symbol, uri, authority" }, 400);
+    }
+
+    const rpc = RPC_BY_NETWORK[network || "devnet"] || RPC_BY_NETWORK.devnet;
+    const umi = createUmi(rpc).use(mplTokenMetadata());
+
+    const authorityPk = publicKey(authority);
+    const authoritySigner = createNoopSigner(authorityPk);
+    umi.use(signerIdentity(authoritySigner));
+
+    const tx = await createV1(umi, {
+      mint: publicKey(mint),
+      authority: authoritySigner,
+      payer: authoritySigner,
+      updateAuthority: authoritySigner,
+      name,
+      symbol,
+      uri,
+      sellerFeeBasisPoints: percentAmount(0),
+      tokenStandard: TokenStandard.Fungible,
+    }).buildAndSign(umi);
+
+    const serialized = umi.transactions.serialize(tx);
+    const base64 = Buffer.from(serialized).toString("base64");
+
+    return json({ transaction: base64 });
+  } catch (e) {
+    console.error("attach-metadata error:", e);
+    return json({ error: e?.message || String(e) }, 500);
+  }
+}
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
