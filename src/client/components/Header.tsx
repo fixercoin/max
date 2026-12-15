@@ -653,7 +653,7 @@ const Header: React.FC = () => {
               <h3 id="signing-dialog-title">Sign transaction</h3>
             </div>
             <div className="wallet-dialog-content">
-              <p>Open Fixorium Wallet to review and sign this transaction. You may need to sign more than once.</p>
+              <p>Open Fixorium Wallet to review and sign this transaction.</p>
               <button className="wallet-option" onClick={signingPrompt.open}>Open Fixorium Wallet</button>
               <button className="wallet-option" onClick={signingPrompt.cancel}>Cancel</button>
             </div>

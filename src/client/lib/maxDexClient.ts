@@ -305,12 +305,6 @@ export class MaxDexClient {
     };
   }
 
-  private async ensurePoolUserAccounts(poolAccount: any, user: PublicKey): Promise<void> {
-    await this.ensureAssociatedTokenAccount(poolAccount.mintA, user);
-    await this.ensureAssociatedTokenAccount(poolAccount.mintB, user);
-    await this.ensureAssociatedTokenAccount(poolAccount.lpMint, user);
-  }
-
   async addLiquidity(
     pool: PublicKey,
     amountA: number,
@@ -332,7 +326,6 @@ export class MaxDexClient {
     const onChainAmountB = sameOrder ? amountB : amountA;
 
     try {
-      await this.ensurePoolUserAccounts(poolAccount, userPublicKey);
       const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
 
       const tx = await this.executeRpcWithTimeout(
@@ -358,7 +351,6 @@ export class MaxDexClient {
     const poolAccount = await this.program.account.pool.fetch(pool) as any;
 
     try {
-      await this.ensurePoolUserAccounts(poolAccount, userPublicKey);
       const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
 
       const tx = await this.executeRpcWithTimeout(
@@ -404,7 +396,6 @@ export class MaxDexClient {
     const aToB = tokenIn.equals(poolAccount.mintA);
 
     try {
-      await this.ensurePoolUserAccounts(poolAccount, userPublicKey);
       const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
 
       const tx = await this.executeRpcWithTimeout(
