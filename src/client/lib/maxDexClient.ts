@@ -141,6 +141,7 @@ export class MaxDexClient {
     const authority = this.provider.wallet.publicKey;
     const mintKeypair = Keypair.generate();
     const configAddress = getConfigAddress();
+
     const configInstruction = await this.connection.getAccountInfo(configAddress, 'confirmed')
       ? null
       : await this.program.methods
@@ -152,26 +153,80 @@ export class MaxDexClient {
           } as any)
           .instruction();
 
-    const tx = await this.executeRpcWithTimeout(
-      this.program.methods
-        .deployToken(name, symbol, decimals, new anchor.BN(initialSupply))
-        .accounts({
+    // Build the deploy instruction once
+    const deployInstruction = await this.program.methods
+      .deployToken(name, symbol, decimals, new anchor.BN(initialSupply))
+      .accounts({
+        authority,
+        tokenProgram: TOKEN_PROGRAM_ID,
+        mint: mintKeypair.publicKey,
+        tokenInfo: getTokenInfoAddress(mintKeypair.publicKey),
+        authorityTokenAccount: getAssociatedTokenAddressSync(
+          mintKeypair.publicKey,
           authority,
-          tokenProgram: TOKEN_PROGRAM_ID,
-          mint: mintKeypair.publicKey,
-          tokenInfo: getTokenInfoAddress(mintKeypair.publicKey),
-          authorityTokenAccount: getAssociatedTokenAddressSync(mintKeypair.publicKey, authority, false, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID),
-          associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-          systemProgram: SystemProgram.programId,
-        } as any)
-        .preInstructions(configInstruction ? [configInstruction] : [])
-        .signers([mintKeypair])
-        .rpc()
-    );
+          false,
+          TOKEN_PROGRAM_ID,
+          ASSOCIATED_TOKEN_PROGRAM_ID
+        ),
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      } as any)
+      .instruction();
 
-    await this.confirmTx(tx);
-    this.lastTx = tx;
-    return mintKeypair.publicKey;
+    const instructions = configInstruction
+      ? [configInstruction, deployInstruction]
+      : [deployInstruction];
+
+    // Retry loop: fetch a fresh blockhash for every attempt so it cannot
+    // expire while the wallet popup is waiting for user approval.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { blockhash, lastValidBlockHeight } =
+        await this.connection.getLatestBlockhash('confirmed');
+
+      const tx = new Transaction({
+        feePayer: authority,
+        recentBlockhash: blockhash,
+      });
+      tx.add(...instructions);
+
+      // Mint keypair signs first, then the wallet adds the authority signature.
+      tx.partialSign(mintKeypair);
+      const signed = await this.provider.wallet.signTransaction(tx);
+
+      try {
+        const raw = signed.serialize();
+        const signature = await this.connection.sendRawTransaction(raw, {
+          skipPreflight: false,
+          maxRetries: 2,
+        });
+
+        await this.connection.confirmTransaction(
+          { signature, blockhash, lastValidBlockHeight },
+          'confirmed'
+        );
+
+        this.lastTx = signature;
+        return mintKeypair.publicKey;
+      } catch (e: any) {
+        const msg = e?.message || '';
+        const isBlockhashError =
+          msg.includes('Blockhash not found') ||
+          msg.includes('BlockhashNotFound') ||
+          msg.includes('block height exceeded');
+
+        if (isBlockhashError && attempt < 2) {
+          console.warn(`[deployToken] blockhash expired, retrying (${attempt + 1}/3)`);
+          continue;
+        }
+
+        if (msg.includes('insufficient funds')) {
+          throw new Error('Insufficient SOL for transaction fees and account creation');
+        }
+        throw e;
+      }
+    }
+
+    throw new Error('Token deployment failed: blockhash kept expiring during signing');
   }
 
   async getTokenInfo(mint: PublicKey): Promise<any> {
