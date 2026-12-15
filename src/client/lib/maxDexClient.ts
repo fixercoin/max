@@ -17,6 +17,7 @@ import {
   publicKey as umiPublicKey,
   signerIdentity,
   KeypairSigner,
+  percentAmount,
 } from "@metaplex-foundation/umi";
 
 // Umi default bundle — only createUmi lives here
@@ -203,7 +204,7 @@ export class MaxDexClient {
       name,
       symbol,
       uri,
-      sellerFeeBasisPoints: 0,
+      sellerFeeBasisPoints: percentAmount(0),
       tokenStandard: TokenStandard.Fungible,
     }).sendAndConfirm(umi);
 
