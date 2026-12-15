@@ -137,7 +137,11 @@ export class MaxDexClient {
     return info.owner.equals(TOKEN_2022_PROGRAM_ID) ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
   }
 
-  async initializeConfig(protocolFeeShareBps: number): Promise<string> {
+  async initializeConfig(protocolFeeShareBps: number): Promise<string | null> {
+    const configAddress = getConfigAddress();
+    const existingConfig = await this.connection.getAccountInfo(configAddress, 'confirmed');
+    if (existingConfig) return null;
+
     const instruction = await this.program.methods
       .initializeConfig(protocolFeeShareBps)
       .accounts({
