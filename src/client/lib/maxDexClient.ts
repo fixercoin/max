@@ -203,6 +203,7 @@ export class MaxDexClient {
       name,
       symbol,
       uri,
+      sellerFeeBasisPoints: 0,
       tokenStandard: TokenStandard.Fungible,
     }).sendAndConfirm(umi);
 
