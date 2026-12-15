@@ -279,7 +279,7 @@ const DeployTokenPage: React.FC = () => {
           <div className="right-column">
             <div className="info-section">
               <div className="details-header">
-                <div className="info-section-header">DEPLOY TOKEN</div>
+                <div className="info-section-header">TOKEN DETAILS</div>
                 <button className="settings-toggle-btn" onClick={() => setShowSettings(!showSettings)} title="Toggle settings">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <circle cx="12" cy="12" r="3"></circle>
@@ -322,6 +322,79 @@ const DeployTokenPage: React.FC = () => {
                   </div>
                 </div>
               )}
+
+              <div className="media-upload-section">
+                <div className="form-group">
+                  <label className="form-label">TOKEN LOGO</label>
+                  <div className="logo-container">
+                    {tokenLogo ? (
+                      <div className="logo-preview">
+                        <img src={tokenLogo} alt="TOKEN LOGO" className="logo-img" />
+                        <button className="remove-logo" onClick={() => { setTokenLogo(null); setTokenLogoFile(null); }}>REMOVE</button>
+                      </div>
+                    ) : (
+                      <div className="logo-upload">
+                        <label className="upload-label">
+                          <input type="file" accept="image/*" onChange={handleImageUpload} className="logo-input" />
+                          <div className="upload-placeholder">CLICK TO UPLOAD LOGO</div>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">TOKEN BANNER</label>
+                  <div className="banner-container">
+                    {tokenBanner ? (
+                      <div className="banner-preview">
+                        <img src={tokenBanner} alt="TOKEN BANNER" className="banner-img" />
+                        <button className="remove-banner" onClick={() => { setTokenBanner(null); setTokenBannerFile(null); }}>REMOVE</button>
+                      </div>
+                    ) : (
+                      <div className="banner-upload">
+                        <label className="upload-label">
+                          <input type="file" accept="image/*" onChange={handleBannerUpload} className="banner-input" />
+                          <div className="upload-placeholder">CLICK TO UPLOAD BANNER</div>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="token-details-grid">
+                <div className="form-group">
+                  <label className="form-label">TOKEN NAME</label>
+                  <input type="text" className="form-input" value={tokenName} onChange={(e) => setTokenName(e.target.value.toUpperCase())} placeholder="Enter token name" />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">SYMBOL</label>
+                  <input type="text" className="form-input" value={tokenSymbol} onChange={(e) => setTokenSymbol(e.target.value.toUpperCase())} placeholder="Enter symbol" />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">DECIMALS</label>
+                  <input type="number" className="form-input" value={tokenDecimals} onChange={(e) => setTokenDecimals(parseInt(e.target.value))} min="0" max="9" />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">TOTAL SUPPLY</label>
+                  <input type="number" className="form-input" value={tokenSupply} onChange={(e) => setTokenSupply(parseInt(e.target.value))} min="1" />
+                </div>
+              </div>
+
+              <div className="form-group" style={{ padding: '0 20px' }}>
+                <label className="form-label">DESCRIPTION</label>
+                <input type="text" className="form-input" value={tokenDescription} onChange={(e) => setTokenDescription(e.target.value)} placeholder="Token description" />
+              </div>
+
+              <div className="supply-options-section">
+                <label className="form-label">QUICK SUPPLY OPTIONS</label>
+                <div className="supply-buttons">
+                  <button onClick={() => handleQuickFill('small')} className="supply-btn">10K</button>
+                  <button onClick={() => handleQuickFill('medium')} className="supply-btn">1M</button>
+                  <button onClick={() => handleQuickFill('large')} className="supply-btn">1B</button>
+                </div>
+              </div>
 
               <div className="action-buttons-section">
                 <button className="action-btn deploy-btn" onClick={handleDeployToken} disabled={isDeploying}>
@@ -395,6 +468,10 @@ const DeployTokenPage: React.FC = () => {
         .form-label { display: block; font-size: 11px; font-weight: 700; color: #8e9bae; margin-bottom: 8px; letter-spacing: 1px; }
         .form-input, .form-select { width: 100%; padding: 12px; background: #0a0e15; border: 1px solid #232a36; border-radius: 8px; color: #e6edf5; font-size: 13px; transition: all 0.2s; }
         .form-input:focus, .form-select:focus { outline: none; border-color: #6c9bd2; box-shadow: 0 0 0 2px rgba(108, 155, 210, 0.1); }
+        .supply-options-section { padding: 20px; border-top: 1px solid #1e2a3a; }
+        .supply-buttons { display: flex; gap: 10px; }
+        .supply-btn { flex: 1; padding: 10px; background: #0a0e15; border: 1px solid #232a36; border-radius: 6px; color: #8e9bae; font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+        .supply-btn:hover { border-color: #6c9bd2; color: #6c9bd2; }
         .info-text { font-size: 11px; color: #8e9bae; line-height: 1.8; }
         .info-text strong { color: #6c9bd2; font-size: 12px; }
         .action-btn { width: 100%; padding: 14px; border: none; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.2s; letter-spacing: 1px; margin-bottom: 12px; }
@@ -408,12 +485,29 @@ const DeployTokenPage: React.FC = () => {
         .info-label { font-size: 12px; color: #8e9bae; font-weight: 600; white-space: nowrap; }
         .info-value { font-size: 12px; color: #e6edf5; font-weight: 500; text-align: right; word-break: break-all; }
         .info-value.highlight { color: #6fcf97; font-weight: 700; }
+        .token-details-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; padding: 20px; }
+        .token-details-grid .form-group { margin-bottom: 0; }
+        .logo-container, .banner-container { margin-top: 5px; }
+        .logo-preview, .banner-preview { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 20px; background: #0a0e15; border: 1px solid #232a36; border-radius: 12px; }
+        .logo-img { width: 100px; height: 100px; object-fit: cover; border-radius: 50%; border: 2px solid #6c9bd2; }
+        .remove-logo, .remove-banner { padding: 6px 12px; background: rgba(220, 38, 38, 0.2); border: 1px solid #dc2626; border-radius: 6px; color: #dc2626; font-size: 11px; font-weight: 700; cursor: pointer; letter-spacing: 1px; }
+        .remove-logo:hover, .remove-banner:hover { background: rgba(220, 38, 38, 0.4); }
+        .logo-upload, .banner-upload { padding: 30px; background: #0a0e15; border: 2px dashed #232a36; border-radius: 12px; text-align: center; transition: all 0.2s; }
+        .logo-upload:hover, .banner-upload:hover { border-color: #6c9bd2; }
+        .upload-label { cursor: pointer; display: block; }
+        .logo-input, .banner-input { display: none; }
+        .media-upload-section { padding: 20px; border-bottom: 1px solid #1e2a3a; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .media-upload-section .form-group { margin-bottom: 0; }
+        .banner-img { width: 100%; height: 120px; object-fit: cover; border-radius: 8px; border: 2px solid #6c9bd2; }
         .action-buttons-section { padding: 20px; display: flex; flex-direction: column; gap: 10px; }
         .action-buttons-section .action-btn { margin-bottom: 0; }
         .deployment-info-section { padding: 20px; border-top: 1px solid #1e2a3a; background: rgba(108, 155, 210, 0.05); }
         .deployment-info-section .info-text { margin: 0; }
+        .upload-placeholder { font-size: 13px; font-weight: 600; color: #8e9bae; letter-spacing: 1px; padding: 20px; }
         @media (max-width: 768px) {
           .right-column { padding: 20px; }
+          .token-details-grid { grid-template-columns: 1fr; gap: 16px; }
+          .media-upload-section { grid-template-columns: 1fr; gap: 16px; }
           .info-row { flex-direction: column; gap: 5px; }
           .info-value { text-align: left; }
         }
