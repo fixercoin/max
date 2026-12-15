@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { MaxDexClient } from '../maxDexClient';
 import { Connection } from '@solana/web3.js';
@@ -6,6 +6,17 @@ import { Connection } from '@solana/web3.js';
 const SOLANA_RPC_ENDPOINTS = {
   devnet: 'https://api.devnet.solana.com',
 } as const;
+
+interface DeploymentResult {
+  mint: string;
+  tokenInfo: string;
+  name: string;
+  symbol: string;
+  supply: number;
+  decimals: number;
+  network: string;
+  explorerUrl: string;
+}
 
 const DeployTokenPage: React.FC = () => {
   const { wallet, deployedTokens, setDeployedTokens, dexClient, setDexClient } = useAppContext();
@@ -15,6 +26,8 @@ const DeployTokenPage: React.FC = () => {
   const [tokenSupply, setTokenSupply] = useState(100000000);
   const [tokenLogo, setTokenLogo] = useState<string | null>(null);
   const [status, setStatus] = useState('READY SOLANA DEVNET');
+  const [lastDeployment, setLastDeployment] = useState<DeploymentResult | null>(null);
+  const [isDeploying, setIsDeploying] = useState(false);
 
   const [selectedPreset, setSelectedPreset] = useState<string>('custom');
   const [selectedNetwork, setSelectedNetwork] = useState<string>('devnet');
@@ -23,11 +36,27 @@ const DeployTokenPage: React.FC = () => {
   const [showSettings, setShowSettings] = useState(false);
   const [tokenBanner, setTokenBanner] = useState<string | null>(null);
 
+  // Hydrate deployed tokens from localStorage on mount (if context didn't already)
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem('MAX_deployed');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > deployedTokens.length) {
+          setDeployedTokens(parsed);
+        }
+      }
+    } catch (e) {
+      console.error('Failed to hydrate deployed tokens:', e);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const presets = {
     custom: { name: 'MAX TOKEN', symbol: 'MAX', supply: 100000000, decimals: 6 },
     meme: { name: 'DOGE MAX', symbol: 'DOGEMAX', supply: 1000000000, decimals: 9 },
     utility: { name: 'UTILITY MAX', symbol: 'UMAX', supply: 50000000, decimals: 6 },
-    governance: { name: 'GOVERNANCE MAX', symbol: 'GMAX', supply: 10000000, decimals: 6 }
+    governance: { name: 'GOVERNANCE MAX', symbol: 'GMAX', supply: 10000000, decimals: 6 },
   };
 
   const handlePresetChange = (preset: string) => {
@@ -68,7 +97,10 @@ const DeployTokenPage: React.FC = () => {
       alert('CONNECT WALLET FIRST');
       return;
     }
+    if (isDeploying) return;
 
+    setIsDeploying(true);
+    setLastDeployment(null);
     setStatus('PREPARING TOKEN DEPLOYMENT...');
 
     try {
@@ -84,17 +116,20 @@ const DeployTokenPage: React.FC = () => {
       const initialSupply = tokenSupply * Math.pow(10, tokenDecimals);
       const mintAddress = await client.deployToken(tokenName, tokenSymbol, tokenDecimals, initialSupply);
       const tokenInfoAddress = client.getTokenInfoAddress(mintAddress);
+      const mintStr = mintAddress.toString();
+      const tokenInfoStr = tokenInfoAddress.toString();
+      const explorerUrl = `https://explorer.solana.com/address/${mintStr}?cluster=${selectedNetwork}`;
 
       const newTokens = [
         ...deployedTokens,
         {
-          mint: mintAddress.toString(),
+          mint: mintStr,
           name: tokenName,
           symbol: tokenSymbol,
           decimals: tokenDecimals,
           totalSupply: tokenSupply,
           circulatingSupply: initialSupply.toString(),
-          metadataAddress: tokenInfoAddress.toString(),
+          metadataAddress: tokenInfoStr,
           network: selectedNetwork,
           standard: selectedTokenStandard,
           logo: tokenLogo,
@@ -103,30 +138,44 @@ const DeployTokenPage: React.FC = () => {
       setDeployedTokens(newTokens);
       localStorage.setItem('MAX_deployed', JSON.stringify(newTokens));
 
+      const deployment: DeploymentResult = {
+        mint: mintStr,
+        tokenInfo: tokenInfoStr,
+        name: tokenName,
+        symbol: tokenSymbol,
+        supply: tokenSupply,
+        decimals: tokenDecimals,
+        network: selectedNetwork,
+        explorerUrl,
+      };
+      setLastDeployment(deployment);
+
       setStatus(
         `TOKEN DEPLOYED VIA MAX DEX\n` +
-        `MINT: ${mintAddress.toString()}\n` +
-        `TOKEN INFO: ${tokenInfoAddress.toString()}\n` +
+        `MINT: ${mintStr}\n` +
+        `TOKEN INFO: ${tokenInfoStr}\n` +
         `SUPPLY: ${tokenSupply.toLocaleString()} ${tokenSymbol}\n` +
         `NETWORK: ${selectedNetwork.toUpperCase()}\n` +
-        `VIEW TOKEN ON EXPLORER: https://explorer.solana.com/address/${mintAddress.toString()}?cluster=${selectedNetwork}`
+        `VIEW TOKEN ON EXPLORER: ${explorerUrl}`
       );
-      
+
+      // Reset form
       setTokenName('MAX TOKEN');
       setTokenSymbol('MAX');
       setTokenDecimals(6);
       setTokenSupply(10000000);
       setTokenLogo(null);
       setSelectedPreset('custom');
-      
     } catch (e: any) {
-      setStatus(`${e.message}`);
+      setStatus(`DEPLOYMENT ERROR: ${e?.message || e}`);
       console.error('DEPLOYMENT ERROR:', e);
+    } finally {
+      setIsDeploying(false);
     }
   };
 
   const handleQuickFill = (type: string) => {
-    switch(type) {
+    switch (type) {
       case 'small':
         setTokenSupply(10000);
         break;
@@ -143,15 +192,14 @@ const DeployTokenPage: React.FC = () => {
     <div className="deploy-token-full-width">
       <div className="main-card">
         <div className="two-columns-container">
-          
-          {/* LEFT COLUMN - DEPLOYMENT SETTINGS */}
-          <div className="left-column">
 
-            {deployedTokens.length > 0 && (
+          {/* LEFT COLUMN - RECENT DEPLOYMENTS */}
+          <div className="left-column">
+            {deployedTokens.length > 0 ? (
               <div className="recent-card">
                 <div className="recent-header">RECENT DEPLOYMENTS</div>
                 <div className="recent-list">
-                  {deployedTokens.slice(-3).reverse().map((token, idx) => (
+                  {deployedTokens.slice(-5).reverse().map((token, idx) => (
                     <div key={idx} className="recent-item">
                       {token.logo ? (
                         <img src={token.logo} alt={token.symbol} className="recent-logo" />
@@ -161,10 +209,23 @@ const DeployTokenPage: React.FC = () => {
                       <div className="recent-details">
                         <div className="recent-name">{token.name}</div>
                         <div className="recent-supply">{token.totalSupply?.toLocaleString()} SUPPLY</div>
+                        <a
+                          className="recent-link"
+                          href={`https://explorer.solana.com/address/${token.mint}?cluster=${token.network}`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {token.mint.slice(0, 4)}...{token.mint.slice(-4)}
+                        </a>
                       </div>
                     </div>
                   ))}
                 </div>
+              </div>
+            ) : (
+              <div className="recent-card">
+                <div className="recent-header">RECENT DEPLOYMENTS</div>
+                <div className="recent-empty">NO TOKENS DEPLOYED YET</div>
               </div>
             )}
           </div>
@@ -324,6 +385,7 @@ const DeployTokenPage: React.FC = () => {
                   />
                 </div>
               </div>
+
               <div className="supply-options-section">
                 <label className="form-label">QUICK SUPPLY OPTIONS</label>
                 <div className="supply-buttons">
@@ -337,10 +399,66 @@ const DeployTokenPage: React.FC = () => {
                 <button
                   className="action-btn deploy-btn"
                   onClick={handleDeployToken}
+                  disabled={isDeploying}
                 >
-                  DEPLOY TOKEN ON MAX DEX
+                  {isDeploying ? 'DEPLOYING...' : 'DEPLOY TOKEN ON MAX DEX'}
                 </button>
               </div>
+
+              {/* LIVE STATUS / RESULT BLOCK — this was missing before */}
+              <div className="status-card">
+                <div className="status-header">
+                  <div className="status-title">DEPLOYMENT STATUS</div>
+                </div>
+                <div className="status-content">{status}</div>
+              </div>
+
+              {/* PERSISTENT SUCCESS CARD */}
+              {lastDeployment && (
+                <div className="success-card">
+                  <div className="success-header">✓ TOKEN DEPLOYED SUCCESSFULLY</div>
+                  <div className="success-body">
+                    <div className="info-row">
+                      <span className="info-label">NAME</span>
+                      <span className="info-value">{lastDeployment.name}</span>
+                    </div>
+                    <div className="info-row">
+                      <span className="info-label">SYMBOL</span>
+                      <span className="info-value">{lastDeployment.symbol}</span>
+                    </div>
+                    <div className="info-row">
+                      <span className="info-label">SUPPLY</span>
+                      <span className="info-value highlight">
+                        {lastDeployment.supply.toLocaleString()} {lastDeployment.symbol}
+                      </span>
+                    </div>
+                    <div className="info-row">
+                      <span className="info-label">DECIMALS</span>
+                      <span className="info-value">{lastDeployment.decimals}</span>
+                    </div>
+                    <div className="info-row">
+                      <span className="info-label">NETWORK</span>
+                      <span className="info-value">{lastDeployment.network.toUpperCase()}</span>
+                    </div>
+                    <div className="info-row">
+                      <span className="info-label">MINT ADDRESS</span>
+                      <span className="info-value mono">{lastDeployment.mint}</span>
+                    </div>
+                    <div className="info-row">
+                      <span className="info-label">TOKEN INFO</span>
+                      <span className="info-value mono">{lastDeployment.tokenInfo}</span>
+                    </div>
+                    <a
+                      className="explorer-link"
+                      href={lastDeployment.explorerUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      VIEW TOKEN ON SOLANA EXPLORER →
+                    </a>
+                  </div>
+                </div>
+              )}
 
               <div className="deployment-info-section">
                 <div className="info-text">
@@ -413,7 +531,12 @@ const DeployTokenPage: React.FC = () => {
         }
 
         .left-column {
-          display: none;
+          display: block;
+          flex: 0 0 300px;
+          padding: 30px 20px;
+          border-right: 1px solid #232a36;
+          background: rgba(12, 17, 26, 0.8);
+          min-height: 100vh;
         }
 
         .right-column {
@@ -422,23 +545,12 @@ const DeployTokenPage: React.FC = () => {
           background: rgba(12, 17, 26, 0.8);
           overflow-y: auto;
           min-height: 100vh;
-          width: 100%;
         }
 
         .details-header {
           display: flex;
           align-items: center;
           justify-content: space-between;
-        }
-
-        .column-header {
-          font-size: 20px;
-          font-weight: 700;
-          color: #6c9bd2;
-          padding-bottom: 12px;
-          border-bottom: 2px solid #6c9bd2;
-          letter-spacing: 1px;
-          flex: 1;
         }
 
         .settings-toggle-btn {
@@ -474,29 +586,20 @@ const DeployTokenPage: React.FC = () => {
         }
 
         @keyframes slideDown {
-          from {
-            opacity: 0;
-            transform: translateY(-10px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
+          from { opacity: 0; transform: translateY(-10px); }
+          to { opacity: 1; transform: translateY(0); }
         }
 
-        .settings-panel .form-group {
-          margin-bottom: 18px;
-        }
+        .settings-panel .form-group { margin-bottom: 18px; }
+        .settings-panel .form-group:last-child { margin-bottom: 0; }
 
-        .settings-panel .form-group:last-child {
-          margin-bottom: 0;
-        }
-
+        /* Status card — now actually rendered */
         .status-card {
           background: #0c111a;
           border-radius: 10px;
           border: 1px solid #1e2a3a;
-          margin-bottom: 20px;
+          margin: 20px;
+          overflow: hidden;
         }
 
         .status-header {
@@ -516,12 +619,60 @@ const DeployTokenPage: React.FC = () => {
           padding: 12px;
           font-size: 12px;
           color: #e6edf5;
-          line-height: 1.5;
+          line-height: 1.6;
+          white-space: pre-wrap;
+          word-break: break-all;
+          font-family: 'Courier New', monospace;
         }
 
-        .form-group {
-          margin-bottom: 20px;
+        /* Success card */
+        .success-card {
+          background: rgba(111, 207, 151, 0.06);
+          border: 1px solid #2f6f4f;
+          border-radius: 12px;
+          margin: 20px;
+          overflow: hidden;
         }
+
+        .success-header {
+          padding: 14px 20px;
+          background: linear-gradient(135deg, rgba(111, 207, 151, 0.15) 0%, rgba(111, 207, 151, 0.05) 100%);
+          border-bottom: 1px solid #2f6f4f;
+          font-size: 13px;
+          font-weight: 700;
+          color: #6fcf97;
+          letter-spacing: 1px;
+        }
+
+        .success-body { padding: 8px 0; }
+
+        .mono {
+          font-family: 'Courier New', monospace;
+          font-size: 11px;
+          word-break: break-all;
+        }
+
+        .explorer-link {
+          display: block;
+          margin: 12px 20px 16px;
+          padding: 12px;
+          background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%);
+          color: white;
+          text-align: center;
+          text-decoration: none;
+          border-radius: 8px;
+          font-size: 12px;
+          font-weight: 700;
+          letter-spacing: 1px;
+          transition: all 0.2s;
+        }
+
+        .explorer-link:hover {
+          transform: translateY(-1px);
+          box-shadow: 0 4px 12px rgba(108, 155, 210, 0.3);
+        }
+
+        .form-group { margin-bottom: 20px; }
 
         .form-label {
           display: block;
@@ -556,10 +707,7 @@ const DeployTokenPage: React.FC = () => {
           border-top: 1px solid #1e2a3a;
         }
 
-        .supply-buttons {
-          display: flex;
-          gap: 10px;
-        }
+        .supply-buttons { display: flex; gap: 10px; }
 
         .supply-btn {
           flex: 1;
@@ -577,15 +725,6 @@ const DeployTokenPage: React.FC = () => {
         .supply-btn:hover {
           border-color: #6c9bd2;
           color: #6c9bd2;
-        }
-
-        .info-card {
-          background: rgba(108, 155, 210, 0.05);
-          border: 1px solid #232a36;
-          border-radius: 10px;
-          padding: 15px;
-          margin-bottom: 20px;
-          text-align: center;
         }
 
         .info-text {
@@ -612,16 +751,6 @@ const DeployTokenPage: React.FC = () => {
           margin-bottom: 12px;
         }
 
-        .init-btn {
-          background: rgba(108, 155, 210, 0.1);
-          border: 1px solid #6c9bd2;
-          color: #6c9bd2;
-        }
-
-        .init-btn:hover {
-          background: rgba(108, 155, 210, 0.2);
-        }
-
         .deploy-btn {
           background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%);
           color: white;
@@ -635,14 +764,6 @@ const DeployTokenPage: React.FC = () => {
         .deploy-btn:disabled {
           opacity: 0.5;
           cursor: not-allowed;
-        }
-
-        .warning-text {
-          text-align: center;
-          font-size: 11px;
-          font-weight: 600;
-          color: #f39c12;
-          margin-top: 10px;
         }
 
         .info-section {
@@ -668,22 +789,24 @@ const DeployTokenPage: React.FC = () => {
           justify-content: space-between;
           padding: 10px 20px;
           border-bottom: 1px solid #1e2a3a;
+          gap: 12px;
         }
 
-        .info-row:last-child {
-          border-bottom: none;
-        }
+        .info-row:last-child { border-bottom: none; }
 
         .info-label {
           font-size: 12px;
           color: #8e9bae;
           font-weight: 600;
+          white-space: nowrap;
         }
 
         .info-value {
           font-size: 12px;
           color: #e6edf5;
           font-weight: 500;
+          text-align: right;
+          word-break: break-all;
         }
 
         .info-value.highlight {
@@ -691,7 +814,6 @@ const DeployTokenPage: React.FC = () => {
           font-weight: 700;
         }
 
-        /* Token Details Grid - 2 columns, 2 rows */
         .token-details-grid {
           display: grid;
           grid-template-columns: 1fr 1fr;
@@ -699,15 +821,11 @@ const DeployTokenPage: React.FC = () => {
           padding: 20px;
         }
 
-        .token-details-grid .form-group {
-          margin-bottom: 0;
-        }
+        .token-details-grid .form-group { margin-bottom: 0; }
 
-        .logo-container {
-          margin-top: 5px;
-        }
+        .logo-container, .banner-container { margin-top: 5px; }
 
-        .logo-preview {
+        .logo-preview, .banner-preview {
           display: flex;
           flex-direction: column;
           align-items: center;
@@ -726,7 +844,7 @@ const DeployTokenPage: React.FC = () => {
           border: 2px solid #6c9bd2;
         }
 
-        .remove-logo {
+        .remove-logo, .remove-banner {
           padding: 6px 12px;
           background: rgba(220, 38, 38, 0.2);
           border: 1px solid #dc2626;
@@ -738,11 +856,11 @@ const DeployTokenPage: React.FC = () => {
           letter-spacing: 1px;
         }
 
-        .remove-logo:hover {
+        .remove-logo:hover, .remove-banner:hover {
           background: rgba(220, 38, 38, 0.4);
         }
 
-        .logo-upload {
+        .logo-upload, .banner-upload {
           padding: 30px;
           background: #0a0e15;
           border: 2px dashed #232a36;
@@ -751,19 +869,10 @@ const DeployTokenPage: React.FC = () => {
           transition: all 0.2s;
         }
 
-        .logo-upload:hover {
-          border-color: #6c9bd2;
-        }
+        .logo-upload:hover, .banner-upload:hover { border-color: #6c9bd2; }
 
-        .upload-label {
-          cursor: pointer;
-          display: block;
-        }
-
-        .logo-input,
-        .banner-input {
-          display: none;
-        }
+        .upload-label { cursor: pointer; display: block; }
+        .logo-input, .banner-input { display: none; }
 
         .media-upload-section {
           padding: 20px;
@@ -773,24 +882,7 @@ const DeployTokenPage: React.FC = () => {
           gap: 20px;
         }
 
-        .media-upload-section .form-group {
-          margin-bottom: 0;
-        }
-
-        .banner-container {
-          margin-top: 5px;
-        }
-
-        .banner-preview {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          gap: 12px;
-          padding: 20px;
-          background: #0a0e15;
-          border: 1px solid #232a36;
-          border-radius: 12px;
-        }
+        .media-upload-section .form-group { margin-bottom: 0; }
 
         .banner-img {
           width: 100%;
@@ -798,35 +890,6 @@ const DeployTokenPage: React.FC = () => {
           object-fit: cover;
           border-radius: 8px;
           border: 2px solid #6c9bd2;
-        }
-
-        .remove-banner {
-          padding: 6px 12px;
-          background: rgba(220, 38, 38, 0.2);
-          border: 1px solid #dc2626;
-          border-radius: 6px;
-          color: #dc2626;
-          font-size: 11px;
-          font-weight: 700;
-          cursor: pointer;
-          letter-spacing: 1px;
-        }
-
-        .remove-banner:hover {
-          background: rgba(220, 38, 38, 0.4);
-        }
-
-        .banner-upload {
-          padding: 30px;
-          background: #0a0e15;
-          border: 2px dashed #232a36;
-          border-radius: 12px;
-          text-align: center;
-          transition: all 0.2s;
-        }
-
-        .banner-upload:hover {
-          border-color: #6c9bd2;
         }
 
         .action-buttons-section {
@@ -837,9 +900,7 @@ const DeployTokenPage: React.FC = () => {
           gap: 10px;
         }
 
-        .action-buttons-section .action-btn {
-          margin-bottom: 0;
-        }
+        .action-buttons-section .action-btn { margin-bottom: 0; }
 
         .deployment-info-section {
           padding: 20px;
@@ -847,17 +908,7 @@ const DeployTokenPage: React.FC = () => {
           background: rgba(108, 155, 210, 0.05);
         }
 
-        .deployment-info-section .info-text {
-          font-size: 11px;
-          color: #8e9bae;
-          line-height: 1.8;
-          margin: 0;
-        }
-
-        .deployment-info-section .info-text strong {
-          color: #6c9bd2;
-          font-size: 12px;
-        }
+        .deployment-info-section .info-text { margin: 0; }
 
         .upload-placeholder {
           font-size: 13px;
@@ -871,7 +922,6 @@ const DeployTokenPage: React.FC = () => {
           background: #0c111a;
           border-radius: 12px;
           border: 1px solid #1e2a3a;
-          margin-top: 20px;
           overflow: hidden;
         }
 
@@ -883,6 +933,14 @@ const DeployTokenPage: React.FC = () => {
           font-weight: 700;
           color: #6c9bd2;
           text-align: center;
+          letter-spacing: 1px;
+        }
+
+        .recent-empty {
+          padding: 24px 16px;
+          text-align: center;
+          font-size: 11px;
+          color: #5a6a7e;
           letter-spacing: 1px;
         }
 
@@ -907,6 +965,7 @@ const DeployTokenPage: React.FC = () => {
           height: 36px;
           border-radius: 50%;
           object-fit: cover;
+          flex-shrink: 0;
         }
 
         .recent-logo-placeholder {
@@ -920,45 +979,51 @@ const DeployTokenPage: React.FC = () => {
           font-size: 12px;
           font-weight: 700;
           color: white;
+          flex-shrink: 0;
         }
 
-        .recent-details {
-          flex: 1;
-        }
+        .recent-details { flex: 1; min-width: 0; }
 
         .recent-name {
           font-size: 12px;
           font-weight: 600;
           color: #e6edf5;
-          margin-bottom: 4px;
+          margin-bottom: 2px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
         }
 
         .recent-supply {
           font-size: 10px;
           color: #8e9bae;
+          margin-bottom: 2px;
         }
 
+        .recent-link {
+          font-size: 10px;
+          color: #6c9bd2;
+          text-decoration: none;
+          font-family: 'Courier New', monospace;
+        }
+
+        .recent-link:hover { text-decoration: underline; }
+
         @media (max-width: 1024px) {
-          .two-columns-container {
-            flex-direction: column;
-          }
+          .two-columns-container { flex-direction: column; }
 
           .left-column {
+            flex: none;
+            min-height: auto;
             border-right: none;
             border-bottom: 1px solid #232a36;
           }
 
-          .left-column,
-          .right-column {
-            min-height: auto;
-          }
+          .right-column { min-height: auto; }
         }
 
         @media (max-width: 768px) {
-          .left-column,
-          .right-column {
-            padding: 20px;
-          }
+          .left-column, .right-column { padding: 20px; }
 
           .token-details-grid {
             grid-template-columns: 1fr;
@@ -974,6 +1039,8 @@ const DeployTokenPage: React.FC = () => {
             flex-direction: column;
             gap: 5px;
           }
+
+          .info-value { text-align: left; }
         }
       `}</style>
     </div>
