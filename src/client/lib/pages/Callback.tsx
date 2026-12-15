@@ -50,15 +50,23 @@ const Callback: React.FC = () => {
     if (isPopup) {
       console.log('📤 This is a popup window, sending message to parent...');
 
-      // Prepare data to send
+      const isTransactionResult = Boolean(
+        signedTransaction ||
+          (success && !connected && signature && !signature.startsWith('conn_'))
+      );
+      const isConnectionApproved = connected || (success && !isTransactionResult);
       const data = {
-        type: (connected || success) ? 'CONNECTION_APPROVED' : 'CONNECTION_REJECTED',
+        type: isTransactionResult
+          ? 'TRANSACTION_RESULT'
+          : isConnectionApproved
+            ? 'CONNECTION_APPROVED'
+            : 'CONNECTION_REJECTED',
         requestId: requestId,
         payload: {
           publicKey: walletPublicKey || null,
           signature: signature || null,
           signedTransaction: signedTransaction || null,
-          connected: connected || success,
+          connected: isConnectionApproved,
           success: success,
           error: error || null
         }
@@ -70,7 +78,8 @@ const Callback: React.FC = () => {
         console.log('✅ Message sent to parent window:', {
           type: data.type,
           requestId: data.requestId,
-          hasPublicKey: !!data.payload.publicKey
+          hasPublicKey: !!data.payload.publicKey,
+          hasSignedTransaction: !!data.payload.signedTransaction
         });
       } catch (e) {
         console.error('❌ Failed to send message to parent:', e);

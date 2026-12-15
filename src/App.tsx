@@ -7,6 +7,7 @@ import MyTokensPage from './client/lib/pages/MyTokensPage';
 import TokenDetailsPage from './client/lib/pages/TokenDetailsPage';
 import { AppContext, AppContextType } from './client/context/AppContext';
 import { MaxDexClient } from './client/lib/maxDexClient';
+import Callback from './client/lib/pages/Callback';
 
 export type PageType = 'deploy' | 'pools' | 'swap' | 'tokens';
 
@@ -51,6 +52,10 @@ const App: React.FC = () => {
       localStorage.setItem('MAX_pools', JSON.stringify(pools));
     }
   }, [pools]);
+
+  if (window.location.pathname === '/callback') {
+    return <Callback />;
+  }
 
   const contextValue: AppContextType = {
     wallet,
