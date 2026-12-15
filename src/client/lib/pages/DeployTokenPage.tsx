@@ -3,7 +3,6 @@ import { useAppContext } from '../../context/AppContext';
 import { MaxDexClient } from '../maxDexClient';
 import { Connection } from '@solana/web3.js';
 
-const PROTOCOL_FEE_SHARE_BPS = 0;
 const SOLANA_RPC_ENDPOINTS = {
   devnet: 'https://api.devnet.solana.com',
 } as const;
@@ -78,12 +77,6 @@ const DeployTokenPage: React.FC = () => {
       if (!client || client.connection.rpcEndpoint !== rpcEndpoint) {
         const connection = new Connection(rpcEndpoint);
         client = new MaxDexClient(connection, wallet);
-        setStatus('INITIALIZING DEX...');
-        try {
-          await client.initializeConfig(PROTOCOL_FEE_SHARE_BPS);
-        } catch (e: any) {
-          if (!e.message.includes('already in use')) throw e;
-        }
         setDexClient(client);
       }
 

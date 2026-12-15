@@ -137,56 +137,20 @@ export class MaxDexClient {
     return info.owner.equals(TOKEN_2022_PROGRAM_ID) ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
   }
 
-  async initializeConfig(protocolFeeShareBps: number): Promise<string | null> {
-    const configAddress = getConfigAddress();
-    const existingConfig = await this.connection.getAccountInfo(configAddress, 'confirmed');
-    if (existingConfig) return null;
-
-    const instruction = await this.program.methods
-      .initializeConfig(protocolFeeShareBps)
-      .accounts({
-        admin: this.provider.wallet.publicKey,
-        config: getConfigAddress(),
-        systemProgram: SystemProgram.programId,
-      } as any)
-      .instruction();
-
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const { blockhash, lastValidBlockHeight } = await this.connection.getLatestBlockhash('confirmed');
-      const transaction = new Transaction({
-        feePayer: this.provider.wallet.publicKey,
-        recentBlockhash: blockhash,
-      }).add(instruction);
-      const signedTransaction = await this.provider.wallet.signTransaction(transaction);
-      const currentBlockHeight = await this.connection.getBlockHeight('confirmed');
-
-      if (currentBlockHeight > lastValidBlockHeight) continue;
-
-      try {
-        const tx = await this.connection.sendRawTransaction(signedTransaction.serialize(), {
-          preflightCommitment: 'confirmed',
-          maxRetries: 3,
-        });
-        const confirmation = await this.connection.confirmTransaction(
-          { signature: tx, blockhash, lastValidBlockHeight },
-          'confirmed'
-        );
-        if (confirmation.value.err) throw new Error(`Config initialization failed: ${JSON.stringify(confirmation.value.err)}`);
-        this.lastTx = tx;
-        return tx;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (attempt === 0 && /blockhash not found|block height exceeded/i.test(message)) continue;
-        throw error;
-      }
-    }
-
-    throw new Error('Blockhash expired before the transaction could be sent. Please try again.');
-  }
-
   async deployToken(name: string, symbol: string, decimals: number, initialSupply: number): Promise<PublicKey> {
     const authority = this.provider.wallet.publicKey;
     const mintKeypair = Keypair.generate();
+    const configAddress = getConfigAddress();
+    const configInstruction = await this.connection.getAccountInfo(configAddress, 'confirmed')
+      ? null
+      : await this.program.methods
+          .initializeConfig(0)
+          .accounts({
+            admin: authority,
+            config: configAddress,
+            systemProgram: SystemProgram.programId,
+          } as any)
+          .instruction();
 
     const tx = await this.executeRpcWithTimeout(
       this.program.methods
@@ -200,6 +164,7 @@ export class MaxDexClient {
           associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         } as any)
+        .preInstructions(configInstruction ? [configInstruction] : [])
         .signers([mintKeypair])
         .rpc()
     );
@@ -305,12 +270,6 @@ export class MaxDexClient {
     };
   }
 
-  private async ensurePoolUserAccounts(poolAccount: any, user: PublicKey): Promise<void> {
-    await this.ensureAssociatedTokenAccount(poolAccount.mintA, user);
-    await this.ensureAssociatedTokenAccount(poolAccount.mintB, user);
-    await this.ensureAssociatedTokenAccount(poolAccount.lpMint, user);
-  }
-
   async addLiquidity(
     pool: PublicKey,
     amountA: number,
@@ -332,7 +291,6 @@ export class MaxDexClient {
     const onChainAmountB = sameOrder ? amountB : amountA;
 
     try {
-      await this.ensurePoolUserAccounts(poolAccount, userPublicKey);
       const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
 
       const tx = await this.executeRpcWithTimeout(
@@ -358,7 +316,6 @@ export class MaxDexClient {
     const poolAccount = await this.program.account.pool.fetch(pool) as any;
 
     try {
-      await this.ensurePoolUserAccounts(poolAccount, userPublicKey);
       const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
 
       const tx = await this.executeRpcWithTimeout(
@@ -404,7 +361,6 @@ export class MaxDexClient {
     const aToB = tokenIn.equals(poolAccount.mintA);
 
     try {
-      await this.ensurePoolUserAccounts(poolAccount, userPublicKey);
       const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
 
       const tx = await this.executeRpcWithTimeout(

@@ -295,7 +295,6 @@ const SwapRouterPage: React.FC = () => {
       const poolPubkey = new PublicKey(selectedPool.poolAddress);
       const tokenInPubkey = new PublicKey(fromToken.mint);
       const tokenOutPubkey = new PublicKey(toToken.mint);
-      const userPubkey = new PublicKey(wallet.publicKey);
 
       const isAtoB = selectedPool.tokenA === fromToken.mint;
       let reserveIn = isAtoB ? selectedPool.reserveA : selectedPool.reserveB;
@@ -321,10 +320,6 @@ const SwapRouterPage: React.FC = () => {
         setIsSwapping(false);
         return;
       }
-
-      setSwapStatus('📝 PREPARING TOKEN ACCOUNTS...');
-      await dexClient.ensureAssociatedTokenAccount(tokenInPubkey, userPubkey);
-      await dexClient.ensureAssociatedTokenAccount(tokenOutPubkey, userPubkey);
 
       setSwapStatus('✍️ REQUESTING SIGNATURE...');
 
