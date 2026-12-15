@@ -8,11 +8,11 @@ const SOLANA_RPC_ENDPOINTS = {
 } as const;
 
 // Set this to your backend upload endpoint. If you want to test quickly
-// without a backend, set VITE_ALLOW_DIRECT_PINATA=true and VITE_PINATA_JWT
+// without a backend, set REACT_APP_ALLOW_DIRECT_PINATA=true and REACT_APP_PINATA_JWT
 // (NOT recommended for production — the JWT will be visible in the browser).
 const IPFS_UPLOAD_ENDPOINT = '/api/upload-ipfs';
-const ALLOW_DIRECT_PINATA = import.meta.env.VITE_ALLOW_DIRECT_PINATA === 'true';
-const DIRECT_PINATA_JWT = import.meta.env.VITE_PINATA_JWT as string | undefined;
+const ALLOW_DIRECT_PINATA = process.env.REACT_APP_ALLOW_DIRECT_PINATA === 'true';
+const DIRECT_PINATA_JWT = process.env.REACT_APP_PINATA_JWT;
 
 interface DeploymentResult {
   mint: string;
@@ -124,7 +124,7 @@ const DeployTokenPage: React.FC = () => {
 
     // Fallback: direct Pinata (dev only, exposes JWT)
     if (!DIRECT_PINATA_JWT) {
-      throw new Error('VITE_PINATA_JWT not set but VITE_ALLOW_DIRECT_PINATA=true');
+      throw new Error('REACT_APP_PINATA_JWT not set but REACT_APP_ALLOW_DIRECT_PINATA=true');
     }
     const res = await fetch('https://api.pinata.cloud/pinning/pinFileToIPFS', {
       method: 'POST',
