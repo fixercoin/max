@@ -138,20 +138,46 @@ export class MaxDexClient {
   }
 
   async initializeConfig(protocolFeeShareBps: number): Promise<string> {
-    const tx = await this.executeRpcWithTimeout(
-      this.program.methods
-        .initializeConfig(protocolFeeShareBps)
-        .accounts({
-          admin: this.provider.wallet.publicKey,
-          config: getConfigAddress(),
-          systemProgram: SystemProgram.programId,
-        } as any)
-        .rpc()
-    );
+    const instruction = await this.program.methods
+      .initializeConfig(protocolFeeShareBps)
+      .accounts({
+        admin: this.provider.wallet.publicKey,
+        config: getConfigAddress(),
+        systemProgram: SystemProgram.programId,
+      } as any)
+      .instruction();
 
-    await this.confirmTx(tx);
-    this.lastTx = tx;
-    return tx;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { blockhash, lastValidBlockHeight } = await this.connection.getLatestBlockhash('confirmed');
+      const transaction = new Transaction({
+        feePayer: this.provider.wallet.publicKey,
+        recentBlockhash: blockhash,
+      }).add(instruction);
+      const signedTransaction = await this.provider.wallet.signTransaction(transaction);
+      const currentBlockHeight = await this.connection.getBlockHeight('confirmed');
+
+      if (currentBlockHeight > lastValidBlockHeight) continue;
+
+      try {
+        const tx = await this.connection.sendRawTransaction(signedTransaction.serialize(), {
+          preflightCommitment: 'confirmed',
+          maxRetries: 3,
+        });
+        const confirmation = await this.connection.confirmTransaction(
+          { signature: tx, blockhash, lastValidBlockHeight },
+          'confirmed'
+        );
+        if (confirmation.value.err) throw new Error(`Config initialization failed: ${JSON.stringify(confirmation.value.err)}`);
+        this.lastTx = tx;
+        return tx;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (attempt === 0 && /blockhash not found|block height exceeded/i.test(message)) continue;
+        throw error;
+      }
+    }
+
+    throw new Error('Blockhash expired before the transaction could be sent. Please try again.');
   }
 
   async deployToken(name: string, symbol: string, decimals: number, initialSupply: number): Promise<PublicKey> {
