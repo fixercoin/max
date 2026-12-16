@@ -5,7 +5,6 @@ import { Connection, PublicKey } from '@solana/web3.js';
 import { useDexScreenerPrice } from '../hooks/useDexScreenerPrice';
 
 const TOKEN_PROGRAM_ID = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
-const DEX_PROGRAM_ID = new PublicKey('G1A5GRXGzLNnfRB7M3XggYdUoFJqFQ81c1tanwqW5zRU');
 
 const RPC_BY_NETWORK: Record<string, string> = {
   devnet: 'https://devnet.helius-rpc.com/?api-key=5b23be01-d173-442f-b05a-f923a192e8b2',
@@ -24,10 +23,10 @@ const TokenInfo: React.FC = () => {
     deployedTokens,
     selectedTokenForDetails,
     setSelectedTokenForDetails,
+    setCurrentPage,
     dexClient,
     pools,
     wallet,
-    dexClient: client,
   } = useAppContext();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -49,14 +48,12 @@ const TokenInfo: React.FC = () => {
   const rpcEndpoint = RPC_BY_NETWORK[network] || RPC_BY_NETWORK.devnet;
   const priceData = selectedToken ? tokenPrices[selectedToken.mint] : undefined;
 
-  // Auto-select first token if none selected
   useEffect(() => {
     if (!selectedTokenForDetails && deployedTokens.length > 0) {
       setSelectedTokenForDetails(deployedTokens[0].mint);
     }
   }, [deployedTokens, selectedTokenForDetails, setSelectedTokenForDetails]);
 
-  // ---- Token list with rank by 24h volume ----
   const ranked = useMemo(() => {
     return [...deployedTokens]
       .map((t) => ({
@@ -78,7 +75,6 @@ const TokenInfo: React.FC = () => {
     );
   }, [ranked, searchQuery]);
 
-  // ---- Pools for selected token ----
   const poolsWithToken = useMemo(
     () =>
       (pools || []).filter(
@@ -87,7 +83,6 @@ const TokenInfo: React.FC = () => {
     [pools, selectedTokenForDetails]
   );
 
-  // ---- Load recent trades ----
   const loadTrades = useCallback(async () => {
     if (!selectedTokenForDetails) return;
     setLoadingTrades(true);
@@ -133,9 +128,8 @@ const TokenInfo: React.FC = () => {
     loadTrades();
   }, [loadTrades]);
 
-  // ---- Swap handler ----
   const handleSwap = async () => {
-    if (!wallet || !client || !selectedToken) {
+    if (!wallet || !dexClient || !selectedToken) {
       setSwapStatus('Connect wallet first');
       return;
     }
@@ -145,11 +139,10 @@ const TokenInfo: React.FC = () => {
       return;
     }
 
-    const poolsForToken = poolsWithToken.filter((p: any) => {
-      const hasSol = p.tokenA === 'So11111111111111111111111111111111111111112' ||
-                     p.tokenB === 'So11111111111111111111111111111111111111112';
-      return hasSol;
-    });
+    const SOL_MINT = 'So11111111111111111111111111111111111111112';
+    const poolsForToken = poolsWithToken.filter(
+      (p: any) => p.tokenA === SOL_MINT || p.tokenB === SOL_MINT
+    );
 
     if (poolsForToken.length === 0) {
       setSwapStatus('No SOL pool for this token');
@@ -157,14 +150,11 @@ const TokenInfo: React.FC = () => {
     }
 
     const pool = poolsForToken[0];
-    const solMint = 'So11111111111111111111111111111111111111112';
-    const tokenIsA = pool.tokenA === selectedToken.mint;
-
     const tokenIn = swapDirection === 'sell'
       ? new PublicKey(selectedToken.mint)
-      : new PublicKey(solMint);
+      : new PublicKey(SOL_MINT);
     const tokenOut = swapDirection === 'sell'
-      ? new PublicKey(solMint)
+      ? new PublicKey(SOL_MINT)
       : new PublicKey(selectedToken.mint);
 
     const decimalsIn = swapDirection === 'sell' ? (selectedToken.decimals ?? 6) : 9;
@@ -172,7 +162,7 @@ const TokenInfo: React.FC = () => {
 
     setSwapStatus('Signing swap…');
     try {
-      const sig = await client.swap(new PublicKey(pool.poolAddress), tokenIn, tokenOut, rawIn, 0);
+      const sig = await dexClient.swap(new PublicKey(pool.poolAddress), tokenIn, tokenOut, rawIn, 0);
       setSwapStatus(`✓ Swap confirmed: ${sig.slice(0, 12)}...`);
       setSwapAmount('');
       loadTrades();
@@ -181,9 +171,10 @@ const TokenInfo: React.FC = () => {
     }
   };
 
-  const getTokenPrice = (mint: string) => tokenPrices[mint]?.price ?? 0;
-  const getTokenChange = (mint: string) => tokenPrices[mint]?.change24h ?? 0;
-  const getTokenVolume = (mint: string) => tokenPrices[mint]?.volume24h ?? 0;
+  const handleTokenClick = (mint: string) => {
+    setSelectedTokenForDetails(mint);
+    setCurrentPage('tokenDetail');
+  };
 
   return (
     <div className="token-info-page">
@@ -215,7 +206,6 @@ const TokenInfo: React.FC = () => {
         </div>
       </div>
 
-      {/* Three-column body (desktop) / single column (mobile) */}
       <div className="token-info-body">
         {/* LEFT: token list */}
         <div className="col-left">
@@ -236,11 +226,11 @@ const TokenInfo: React.FC = () => {
             {filtered.length === 0 ? (
               <div className="list-empty">NO TOKENS</div>
             ) : (
-              filtered.map(({ token, price, change24h, volume24h }, idx) => (
+              filtered.map(({ token, price, change24h }, idx) => (
                 <div
                   key={token.mint}
                   className={`token-row ${selectedTokenForDetails === token.mint ? 'active' : ''}`}
-                  onClick={() => setSelectedTokenForDetails(token.mint)}
+                  onClick={() => handleTokenClick(token.mint)}
                 >
                   <div className="token-row-rank">{idx + 1}</div>
                   <div className="token-row-main">
@@ -368,441 +358,89 @@ const TokenInfo: React.FC = () => {
       </div>
 
       <style>{`
-        .token-info-page {
-          display: flex;
-          flex-direction: column;
-          width: 100%;
-          min-height: 100vh;
-          background: linear-gradient(135deg, #0f1419 0%, #151d28 100%);
-          color: #e6edf5;
-        }
-
-        /* ---- HEADER ---- */
-        .token-info-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          padding: 16px 20px;
-          background: rgba(12, 17, 26, 0.95);
-          border-bottom: 1px solid #232a36;
-          gap: 16px;
-        }
-        .header-token-left {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          min-width: 0;
-        }
-        .header-logo, .header-logo-placeholder {
-          width: 44px;
-          height: 44px;
-          border-radius: 50%;
-          object-fit: cover;
-          flex-shrink: 0;
-        }
-        .header-logo-placeholder {
-          background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          color: white;
-          font-weight: 700;
-          font-size: 15px;
-        }
+        .token-info-page { display: flex; flex-direction: column; width: 100%; min-height: 100vh; background: linear-gradient(135deg, #0f1419 0%, #151d28 100%); color: #e6edf5; }
+        .token-info-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; background: rgba(12, 17, 26, 0.95); border-bottom: 1px solid #232a36; gap: 16px; }
+        .header-token-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+        .header-logo, .header-logo-placeholder { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+        .header-logo-placeholder { background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%); display: flex; align-items: center; justify-content: center; color: white; font-weight: 700; font-size: 15px; }
         .header-token-text { min-width: 0; }
-        .header-token-name {
-          font-size: 16px;
-          font-weight: 700;
-          color: #e6edf5;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-        .header-token-symbol {
-          font-size: 12px;
-          color: #8e9bae;
-        }
-        .header-price-wrap {
-          text-align: right;
-          flex-shrink: 0;
-        }
-        .header-price {
-          font-size: 22px;
-          font-weight: 700;
-          color: #6fcf97;
-          font-variant-numeric: tabular-nums;
-        }
-        .header-change {
-          font-size: 13px;
-          font-weight: 600;
-          margin-top: 2px;
-          font-variant-numeric: tabular-nums;
-        }
+        .header-token-name { font-size: 16px; font-weight: 700; color: #e6edf5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .header-token-symbol { font-size: 12px; color: #8e9bae; }
+        .header-price-wrap { text-align: right; flex-shrink: 0; }
+        .header-price { font-size: 22px; font-weight: 700; color: #6fcf97; font-variant-numeric: tabular-nums; }
+        .header-change { font-size: 13px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
         .header-change.positive { color: #2ecc71; }
         .header-change.negative { color: #e74c3c; }
-
-        /* ---- BODY ---- */
-        .token-info-body {
-          display: grid;
-          grid-template-columns: 300px 1fr 340px;
-          gap: 12px;
-          padding: 12px;
-          flex: 1;
-          min-height: 0;
-        }
-
-        /* ---- LEFT: token list ---- */
-        .col-left {
-          display: flex;
-          flex-direction: column;
-          background: rgba(12, 17, 26, 0.9);
-          border: 1px solid #232a36;
-          border-radius: 12px;
-          overflow: hidden;
-          min-height: 0;
-        }
-        .col-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          padding: 12px 14px;
-          background: linear-gradient(135deg, #0f1419 0%, #0c111a 100%);
-          border-bottom: 1px solid #232a36;
-          font-size: 12px;
-          font-weight: 700;
-          color: #6c9bd2;
-          letter-spacing: 1px;
-        }
-        .col-count {
-          background: #6c9bd2;
-          color: white;
-          padding: 2px 8px;
-          border-radius: 4px;
-          font-size: 11px;
-        }
-        .search-wrap {
-          padding: 10px;
-          border-bottom: 1px solid #232a36;
-        }
-        .search-input {
-          width: 100%;
-          padding: 8px 10px;
-          background: #0a0e15;
-          border: 1px solid #232a36;
-          border-radius: 6px;
-          color: #e6edf5;
-          font-size: 12px;
-        }
+        .token-info-body { display: grid; grid-template-columns: 300px 1fr 340px; gap: 12px; padding: 12px; flex: 1; min-height: 0; }
+        .col-left { display: flex; flex-direction: column; background: rgba(12, 17, 26, 0.9); border: 1px solid #232a36; border-radius: 12px; overflow: hidden; min-height: 0; }
+        .col-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; background: linear-gradient(135deg, #0f1419 0%, #0c111a 100%); border-bottom: 1px solid #232a36; font-size: 12px; font-weight: 700; color: #6c9bd2; letter-spacing: 1px; }
+        .col-count { background: #6c9bd2; color: white; padding: 2px 8px; border-radius: 4px; font-size: 11px; }
+        .search-wrap { padding: 10px; border-bottom: 1px solid #232a36; }
+        .search-input { width: 100%; padding: 8px 10px; background: #0a0e15; border: 1px solid #232a36; border-radius: 6px; color: #e6edf5; font-size: 12px; }
         .search-input:focus { outline: none; border-color: #6c9bd2; }
-        .token-list {
-          flex: 1;
-          overflow-y: auto;
-        }
-        .token-row {
-          display: grid;
-          grid-template-columns: 22px 1fr auto;
-          gap: 8px;
-          align-items: center;
-          padding: 10px 12px;
-          border-bottom: 1px solid #1e2a3a;
-          cursor: pointer;
-          transition: background 0.15s;
-        }
+        .token-list { flex: 1; overflow-y: auto; }
+        .token-row { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid #1e2a3a; cursor: pointer; transition: background 0.15s; }
         .token-row:hover { background: rgba(108, 155, 210, 0.08); }
         .token-row.active { background: rgba(108, 155, 210, 0.15); border-left: 3px solid #6c9bd2; padding-left: 9px; }
-        .token-row-rank {
-          font-size: 11px;
-          font-weight: 700;
-          color: #6c9bd2;
-          text-align: center;
-        }
-        .token-row-main {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          min-width: 0;
-        }
-        .token-row-logo, .token-row-logo-placeholder {
-          width: 28px;
-          height: 28px;
-          border-radius: 50%;
-          object-fit: cover;
-          flex-shrink: 0;
-        }
-        .token-row-logo-placeholder {
-          background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          color: white;
-          font-weight: 700;
-          font-size: 10px;
-        }
+        .token-row-rank { font-size: 11px; font-weight: 700; color: #6c9bd2; text-align: center; }
+        .token-row-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+        .token-row-logo, .token-row-logo-placeholder { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+        .token-row-logo-placeholder { background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%); display: flex; align-items: center; justify-content: center; color: white; font-weight: 700; font-size: 10px; }
         .token-row-text { min-width: 0; }
-        .token-row-name {
-          font-size: 12px;
-          font-weight: 600;
-          color: #e6edf5;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-        .token-row-symbol {
-          font-size: 10px;
-          color: #8e9bae;
-        }
+        .token-row-name { font-size: 12px; font-weight: 600; color: #e6edf5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .token-row-symbol { font-size: 10px; color: #8e9bae; }
         .token-row-right { text-align: right; flex-shrink: 0; }
-        .token-row-price {
-          font-size: 11px;
-          font-weight: 600;
-          color: #e6edf5;
-          font-variant-numeric: tabular-nums;
-        }
-        .token-row-change {
-          font-size: 10px;
-          font-weight: 600;
-          font-variant-numeric: tabular-nums;
-        }
+        .token-row-price { font-size: 11px; font-weight: 600; color: #e6edf5; font-variant-numeric: tabular-nums; }
+        .token-row-change { font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
         .token-row-change.positive { color: #2ecc71; }
         .token-row-change.negative { color: #e74c3c; }
-        .list-empty {
-          text-align: center;
-          padding: 40px 16px;
-          color: #5a6e8a;
-          font-size: 12px;
-        }
-
-        /* ---- CENTER: chart ---- */
-        .col-center {
-          display: flex;
-          flex-direction: column;
-          background: rgba(12, 17, 26, 0.9);
-          border: 1px solid #232a36;
-          border-radius: 12px;
-          overflow: hidden;
-          min-height: 0;
-        }
-        .chart-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          padding: 12px 14px;
-          background: linear-gradient(135deg, #0f1419 0%, #0c111a 100%);
-          border-bottom: 1px solid #232a36;
-          font-size: 12px;
-          font-weight: 700;
-          color: #6c9bd2;
-          letter-spacing: 1px;
-        }
-        .chart-pair {
-          font-size: 12px;
-          color: #6fcf97;
-        }
-        .chart-wrapper {
-          flex: 1;
-          min-height: 0;
-          background: #0c111a;
-        }
-        .chart-iframe {
-          width: 100%;
-          height: 100%;
-          min-height: 400px;
-          border: none;
-        }
-        .chart-empty {
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          height: 100%;
-          color: #5a6e8a;
-          font-size: 14px;
-        }
-
-        /* ---- RIGHT: swap + order book ---- */
-        .col-right {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          min-height: 0;
-          overflow-y: auto;
-        }
-        .swap-panel, .orderbook-panel {
-          background: rgba(12, 17, 26, 0.9);
-          border: 1px solid #232a36;
-          border-radius: 12px;
-          overflow: hidden;
-          flex-shrink: 0;
-        }
-        .panel-header {
-          padding: 12px 14px;
-          background: linear-gradient(135deg, #0f1419 0%, #0c111a 100%);
-          border-bottom: 1px solid #232a36;
-          font-size: 12px;
-          font-weight: 700;
-          color: #6c9bd2;
-          letter-spacing: 1px;
-        }
+        .list-empty { text-align: center; padding: 40px 16px; color: #5a6e8a; font-size: 12px; }
+        .col-center { display: flex; flex-direction: column; background: rgba(12, 17, 26, 0.9); border: 1px solid #232a36; border-radius: 12px; overflow: hidden; min-height: 0; }
+        .chart-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; background: linear-gradient(135deg, #0f1419 0%, #0c111a 100%); border-bottom: 1px solid #232a36; font-size: 12px; font-weight: 700; color: #6c9bd2; letter-spacing: 1px; }
+        .chart-pair { font-size: 12px; color: #6fcf97; }
+        .chart-wrapper { flex: 1; min-height: 0; background: #0c111a; }
+        .chart-iframe { width: 100%; height: 100%; min-height: 400px; border: none; }
+        .chart-empty { display: flex; align-items: center; justify-content: center; height: 100%; color: #5a6e8a; font-size: 14px; }
+        .col-right { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; }
+        .swap-panel, .orderbook-panel { background: rgba(12, 17, 26, 0.9); border: 1px solid #232a36; border-radius: 12px; overflow: hidden; flex-shrink: 0; }
+        .panel-header { padding: 12px 14px; background: linear-gradient(135deg, #0f1419 0%, #0c111a 100%); border-bottom: 1px solid #232a36; font-size: 12px; font-weight: 700; color: #6c9bd2; letter-spacing: 1px; }
         .swap-body { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
         .swap-direction-tabs { display: flex; gap: 6px; }
-        .swap-tab {
-          flex: 1;
-          padding: 8px;
-          background: #0a0e15;
-          border: 1px solid #232a36;
-          border-radius: 6px;
-          color: #8e9bae;
-          font-size: 11px;
-          font-weight: 700;
-          cursor: pointer;
-          letter-spacing: 1px;
-        }
-        .swap-tab.active {
-          background: rgba(108, 155, 210, 0.2);
-          border-color: #6c9bd2;
-          color: #6c9bd2;
-        }
-        .swap-tab:first-child.active {
-          background: rgba(46, 204, 113, 0.15);
-          border-color: #2ecc71;
-          color: #2ecc71;
-        }
-        .swap-tab:last-child.active {
-          background: rgba(231, 76, 60, 0.15);
-          border-color: #e74c3c;
-          color: #e74c3c;
-        }
-        .swap-input {
-          width: 100%;
-          padding: 10px 12px;
-          background: #0a0e15;
-          border: 1px solid #232a36;
-          border-radius: 6px;
-          color: #e6edf5;
-          font-size: 13px;
-        }
+        .swap-tab { flex: 1; padding: 8px; background: #0a0e15; border: 1px solid #232a36; border-radius: 6px; color: #8e9bae; font-size: 11px; font-weight: 700; cursor: pointer; letter-spacing: 1px; }
+        .swap-tab.active { background: rgba(108, 155, 210, 0.2); border-color: #6c9bd2; color: #6c9bd2; }
+        .swap-tab:first-child.active { background: rgba(46, 204, 113, 0.15); border-color: #2ecc71; color: #2ecc71; }
+        .swap-tab:last-child.active { background: rgba(231, 76, 60, 0.15); border-color: #e74c3c; color: #e74c3c; }
+        .swap-input { width: 100%; padding: 10px 12px; background: #0a0e15; border: 1px solid #232a36; border-radius: 6px; color: #e6edf5; font-size: 13px; }
         .swap-input:focus { outline: none; border-color: #6c9bd2; }
-        .swap-btn {
-          padding: 11px;
-          background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%);
-          border: none;
-          border-radius: 6px;
-          color: white;
-          font-size: 12px;
-          font-weight: 700;
-          cursor: pointer;
-          letter-spacing: 1px;
-        }
+        .swap-btn { padding: 11px; background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%); border: none; border-radius: 6px; color: white; font-size: 12px; font-weight: 700; cursor: pointer; letter-spacing: 1px; }
         .swap-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-        .swap-status {
-          font-size: 11px;
-          color: #8e9bae;
-          text-align: center;
-          word-break: break-all;
-        }
-
+        .swap-status { font-size: 11px; color: #8e9bae; text-align: center; word-break: break-all; }
         .orderbook-body { padding: 12px 14px; }
         .orderbook-section { margin-bottom: 16px; }
         .orderbook-section:last-child { margin-bottom: 0; }
-        .orderbook-section-title {
-          font-size: 10px;
-          font-weight: 700;
-          color: #8e9bae;
-          letter-spacing: 1px;
-          margin-bottom: 8px;
-        }
-        .pool-reserve-row {
-          padding: 8px;
-          background: #0a0e15;
-          border-radius: 6px;
-          margin-bottom: 6px;
-        }
-        .pool-reserve-pair {
-          font-size: 11px;
-          font-weight: 600;
-          color: #6c9bd2;
-          margin-bottom: 4px;
-        }
-        .pool-reserve-values {
-          display: flex;
-          flex-direction: column;
-          gap: 2px;
-          font-size: 10px;
-          color: #c9d4e3;
-        }
-        .trades-list {
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-          max-height: 200px;
-          overflow-y: auto;
-        }
-        .trade-row {
-          display: grid;
-          grid-template-columns: 14px 1fr 64px;
-          align-items: center;
-          gap: 6px;
-          padding: 5px 6px;
-          background: #0a0e15;
-          border-radius: 4px;
-          font-size: 10px;
-        }
+        .orderbook-section-title { font-size: 10px; font-weight: 700; color: #8e9bae; letter-spacing: 1px; margin-bottom: 8px; }
+        .pool-reserve-row { padding: 8px; background: #0a0e15; border-radius: 6px; margin-bottom: 6px; }
+        .pool-reserve-pair { font-size: 11px; font-weight: 600; color: #6c9bd2; margin-bottom: 4px; }
+        .pool-reserve-values { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: #c9d4e3; }
+        .trades-list { display: flex; flex-direction: column; gap: 4px; max-height: 200px; overflow-y: auto; }
+        .trade-row { display: grid; grid-template-columns: 14px 1fr 64px; align-items: center; gap: 6px; padding: 5px 6px; background: #0a0e15; border-radius: 4px; font-size: 10px; }
         .trade-status.success { color: #2ecc71; }
         .trade-status.failed { color: #e74c3c; }
-        .trade-sig {
-          font-family: 'Courier New', monospace;
-          color: #8e9bae;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-        .trade-time {
-          color: #5a6e8a;
-          text-align: right;
-        }
-        .orderbook-empty {
-          text-align: center;
-          color: #5a6e8a;
-          font-size: 11px;
-          padding: 20px 0;
-        }
-
-        /* scrollbars */
-        .token-list::-webkit-scrollbar,
-        .trades-list::-webkit-scrollbar,
-        .col-right::-webkit-scrollbar { width: 5px; }
-        .token-list::-webkit-scrollbar-thumb,
-        .trades-list::-webkit-scrollbar-thumb,
-        .col-right::-webkit-scrollbar-thumb { background: #232a36; border-radius: 3px; }
-
-        /* ---- MOBILE: single column ---- */
+        .trade-sig { font-family: 'Courier New', monospace; color: #8e9bae; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .trade-time { color: #5a6e8a; text-align: right; }
+        .orderbook-empty { text-align: center; color: #5a6e8a; font-size: 11px; padding: 20px 0; }
+        .token-list::-webkit-scrollbar, .trades-list::-webkit-scrollbar, .col-right::-webkit-scrollbar { width: 5px; }
+        .token-list::-webkit-scrollbar-thumb, .trades-list::-webkit-scrollbar-thumb, .col-right::-webkit-scrollbar-thumb { background: #232a36; border-radius: 3px; }
         @media (max-width: 1024px) {
-          .token-info-body {
-            grid-template-columns: 1fr;
-            gap: 12px;
-          }
-          .col-left {
-            max-height: 300px;
-          }
-          .chart-iframe {
-            min-height: 350px;
-          }
-          .col-right {
-            overflow-y: visible;
-          }
+          .token-info-body { grid-template-columns: 1fr; gap: 12px; }
+          .col-left { max-height: 300px; }
+          .chart-iframe { min-height: 350px; }
+          .col-right { overflow-y: visible; }
         }
-
         @media (max-width: 600px) {
-          .token-info-header {
-            flex-direction: column;
-            align-items: flex-start;
-            gap: 8px;
-          }
-          .header-price-wrap {
-            text-align: left;
-          }
-          .header-price {
-            font-size: 18px;
-          }
+          .token-info-header { flex-direction: column; align-items: flex-start; gap: 8px; }
+          .header-price-wrap { text-align: left; }
+          .header-price { font-size: 18px; }
         }
       `}</style>
     </div>
