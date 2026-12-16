@@ -14,7 +14,7 @@ const HomePage: React.FC = () => {
         <div className="home-hero-content">
           <div className="home-badge">SOLANA DEVNET</div>
           <h1 className="home-title">
-            MAX <span className="home-title-accent">DEX</span>
+            MAX <span className="home-title-accent"></span>
           </h1>
           <p className="home-subtitle">
             Launch tokens on Solana in one click. Deploy a mint, attach
@@ -63,7 +63,7 @@ const HomePage: React.FC = () => {
         <h2 className="home-section-title">TOKEN DEPLOYMENT FEATURES</h2>
         <div className="home-features-grid">
           <div className="home-feature-card">
-            <div className="home-feature-icon">⛓</div>
+            <div className="home-feature-icon"></div>
             <div className="home-feature-title">SPL TOKEN MINT</div>
             <div className="home-feature-text">
               Deploy a standard SPL token with custom name, symbol, decimals,
@@ -72,7 +72,7 @@ const HomePage: React.FC = () => {
           </div>
 
           <div className="home-feature-card">
-            <div className="home-feature-icon">🖼</div>
+            <div className="home-feature-icon"></div>
             <div className="home-feature-title">METADATA + LOGO</div>
             <div className="home-feature-text">
               Upload a logo and banner to IPFS. Metaplex metadata is attached
@@ -82,7 +82,7 @@ const HomePage: React.FC = () => {
           </div>
 
           <div className="home-feature-card">
-            <div className="home-feature-icon">💧</div>
+            <div className="home-feature-icon"></div>
             <div className="home-feature-title">AUTO POOL + LIQUIDITY</div>
             <div className="home-feature-text">
               A token/SOL pool is created automatically with your initial
@@ -92,7 +92,7 @@ const HomePage: React.FC = () => {
           </div>
 
           <div className="home-feature-card">
-            <div className="home-feature-icon">📈</div>
+            <div className="home-feature-icon"></div>
             <div className="home-feature-title">BONDING CURVE</div>
             <div className="home-feature-text">
               Track your pool's progress toward graduation. The bonding curve
@@ -102,7 +102,7 @@ const HomePage: React.FC = () => {
           </div>
 
           <div className="home-feature-card">
-            <div className="home-feature-icon">🔄</div>
+            <div className="home-feature-icon"></div>
             <div className="home-feature-title">SWAP</div>
             <div className="home-feature-text">
               Trade your token against SOL on the MAX DEX program. Buy and sell
@@ -111,7 +111,7 @@ const HomePage: React.FC = () => {
           </div>
 
           <div className="home-feature-card">
-            <div className="home-feature-icon">📊</div>
+            <div className="home-feature-icon"></div>
             <div className="home-feature-title">LIVE CHART</div>
             <div className="home-feature-text">
               Each token gets a live Birdeye chart, order book with recent
