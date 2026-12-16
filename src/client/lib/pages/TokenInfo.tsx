@@ -19,6 +19,13 @@ interface TradeRow {
   status: 'success' | 'failed';
 }
 
+interface ComputedPrice {
+  price: number;
+  change24h: number;
+  volume24h: number;
+  source: 'dexscreener' | 'pool' | 'none';
+}
+
 const TokenInfo: React.FC = () => {
   const {
     deployedTokens,
@@ -38,8 +45,60 @@ const TokenInfo: React.FC = () => {
   const [swapDirection, setSwapDirection] = useState<'buy' | 'sell'>('buy');
   const [isSwapping, setIsSwapping] = useState(false);
 
-  const tokenMints = useMemo(() => deployedTokens.map((t) => t.mint), [deployedTokens]);
+  // Fetch DexScreener prices for all tokens + SOL (SOL is mainnet, indexed)
+  const tokenMints = useMemo(
+    () => [...deployedTokens.map((t) => t.mint), SOL_MINT],
+    [deployedTokens]
+  );
   const { tokenPrices } = useDexScreenerPrice(tokenMints);
+
+  const solPriceUsd = tokenPrices[SOL_MINT]?.price ?? 0;
+
+  // Price fallback: DexScreener → pool reserves × SOL price → none
+  const computePrice = useCallback(
+    (token: any): ComputedPrice => {
+      const dex = tokenPrices[token.mint];
+      if (dex && dex.price > 0) {
+        return {
+          price: dex.price,
+          change24h: dex.change24h ?? 0,
+          volume24h: dex.volume24h ?? 0,
+          source: 'dexscreener',
+        };
+      }
+
+      const solPool = (pools || []).find(
+        (p: any) =>
+          (p.tokenA === token.mint && p.tokenB === SOL_MINT) ||
+          (p.tokenB === token.mint && p.tokenA === SOL_MINT)
+      );
+
+      if (!solPool || solPriceUsd === 0) {
+        return { price: 0, change24h: 0, volume24h: 0, source: 'none' };
+      }
+
+      const isTokenA = solPool.tokenA === token.mint;
+      const tokenDecimals = token.decimals ?? 6;
+      const tokenReserve =
+        Number(isTokenA ? solPool.reserveA : solPool.reserveB) /
+        Math.pow(10, tokenDecimals);
+      const solReserve =
+        Number(isTokenA ? solPool.reserveB : solPool.reserveA) / 1e9;
+
+      if (tokenReserve <= 0 || solReserve <= 0) {
+        return { price: 0, change24h: 0, volume24h: 0, source: 'none' };
+      }
+
+      const priceInSol = solReserve / tokenReserve;
+      return {
+        price: priceInSol * solPriceUsd,
+        change24h: 0,
+        volume24h: 0,
+        source: 'pool',
+      };
+    },
+    [tokenPrices, pools, solPriceUsd]
+  );
 
   const selectedToken = useMemo(
     () => deployedTokens.find((t) => t.mint === selectedTokenForDetails) || null,
@@ -48,7 +107,6 @@ const TokenInfo: React.FC = () => {
 
   const network = selectedToken?.network || 'devnet';
   const rpcEndpoint = RPC_BY_NETWORK[network] || RPC_BY_NETWORK.devnet;
-  const priceData = selectedToken ? tokenPrices[selectedToken.mint] : undefined;
 
   useEffect(() => {
     if (!selectedTokenForDetails && deployedTokens.length > 0) {
@@ -56,16 +114,26 @@ const TokenInfo: React.FC = () => {
     }
   }, [deployedTokens, selectedTokenForDetails, setSelectedTokenForDetails]);
 
+  // Ranked list with computed prices
   const ranked = useMemo(() => {
-    return [...deployedTokens]
-      .map((t) => ({
-        token: t,
-        price: tokenPrices[t.mint]?.price ?? 0,
-        change24h: tokenPrices[t.mint]?.change24h ?? 0,
-        volume24h: tokenPrices[t.mint]?.volume24h ?? 0,
-      }))
-      .sort((a, b) => b.volume24h - a.volume24h);
-  }, [deployedTokens, tokenPrices]);
+    return deployedTokens
+      .map((t) => {
+        const p = computePrice(t);
+        return {
+          token: t,
+          price: p.price,
+          change24h: p.change24h,
+          volume24h: p.volume24h,
+          source: p.source,
+        };
+      })
+      .sort((a, b) => {
+        // Sort by volume first, then by price (higher first), then by name
+        if (b.volume24h !== a.volume24h) return b.volume24h - a.volume24h;
+        if (b.price !== a.price) return b.price - a.price;
+        return (a.token.name || '').localeCompare(b.token.name || '');
+      });
+  }, [deployedTokens, computePrice]);
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -80,7 +148,8 @@ const TokenInfo: React.FC = () => {
   const poolsWithToken = useMemo(
     () =>
       (pools || []).filter(
-        (p: any) => p.tokenA === selectedTokenForDetails || p.tokenB === selectedTokenForDetails
+        (p: any) =>
+          p.tokenA === selectedTokenForDetails || p.tokenB === selectedTokenForDetails
       ),
     [pools, selectedTokenForDetails]
   );
@@ -213,9 +282,27 @@ const TokenInfo: React.FC = () => {
   };
 
   const tokenDecimals = selectedToken?.decimals ?? 6;
+  const selectedPrice = selectedToken
+    ? computePrice(selectedToken)
+    : { price: 0, change24h: 0, volume24h: 0, source: 'none' as const };
+
+  const formatPrice = (p: number): string => {
+    if (p <= 0) return '—';
+    if (p < 0.0001) return `$${p.toExponential(4)}`;
+    if (p < 0.01) return `$${p.toFixed(6)}`;
+    if (p < 1) return `$${p.toFixed(4)}`;
+    if (p < 1000) return `$${p.toFixed(2)}`;
+    return `$${p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
+
+  const formatChange = (c: number): string => {
+    if (c === 0) return '0.00%';
+    return `${c >= 0 ? '+' : ''}${c.toFixed(2)}%`;
+  };
 
   return (
     <div className="token-info-page">
+      {/* Header: token name + live price + 24h change */}
       <div className="token-info-header">
         <div className="header-token-left">
           {selectedToken?.logo ? (
@@ -233,17 +320,20 @@ const TokenInfo: React.FC = () => {
 
         <div className="header-price-wrap">
           <div className="header-price">
-            {priceData ? `$${priceData.price < 0.01 ? priceData.price.toFixed(6) : priceData.price.toFixed(4)}` : '—'}
+            {formatPrice(selectedPrice.price)}
           </div>
-          <div className={`header-change ${(priceData?.change24h ?? 0) >= 0 ? 'positive' : 'negative'}`}>
-            {priceData
-              ? `${(priceData.change24h ?? 0) >= 0 ? '+' : ''}${(priceData.change24h ?? 0).toFixed(2)}% 24h`
-              : '—'}
+          <div className={`header-change ${selectedPrice.change24h >= 0 ? 'positive' : 'negative'}`}>
+            {selectedPrice.source === 'pool'
+              ? 'AMM SPOT'
+              : selectedPrice.source === 'dexscreener'
+                ? `${formatChange(selectedPrice.change24h)} 24h`
+                : 'NO PRICE DATA'}
           </div>
         </div>
       </div>
 
       <div className="token-info-body">
+        {/* LEFT: token list */}
         <div className="col-left">
           <div className="col-header">
             <span>TOKENS</span>
@@ -262,7 +352,7 @@ const TokenInfo: React.FC = () => {
             {filtered.length === 0 ? (
               <div className="list-empty">NO TOKENS</div>
             ) : (
-              filtered.map(({ token, price, change24h }, idx) => (
+              filtered.map(({ token, price, change24h, source }, idx) => (
                 <div
                   key={token.mint}
                   className={`token-row ${selectedTokenForDetails === token.mint ? 'active' : ''}`}
@@ -284,10 +374,14 @@ const TokenInfo: React.FC = () => {
                   </div>
                   <div className="token-row-right">
                     <div className="token-row-price">
-                      {price > 0 ? `$${price < 0.01 ? price.toFixed(6) : price.toFixed(4)}` : '—'}
+                      {formatPrice(price)}
                     </div>
                     <div className={`token-row-change ${change24h >= 0 ? 'positive' : 'negative'}`}>
-                      {price > 0 ? `${change24h >= 0 ? '+' : ''}${change24h.toFixed(2)}%` : '—'}
+                      {source === 'dexscreener'
+                        ? formatChange(change24h)
+                        : source === 'pool'
+                          ? 'AMM'
+                          : '—'}
                     </div>
                   </div>
                 </div>
@@ -296,6 +390,7 @@ const TokenInfo: React.FC = () => {
           </div>
         </div>
 
+        {/* CENTER: chart */}
         <div className="col-center">
           <div className="chart-header">
             <span>CHART</span>
@@ -315,6 +410,7 @@ const TokenInfo: React.FC = () => {
           </div>
         </div>
 
+        {/* RIGHT: swap + order book */}
         <div className="col-right">
           <div className="swap-panel">
             <div className="panel-header">SWAP</div>
@@ -420,7 +516,7 @@ const TokenInfo: React.FC = () => {
         .header-token-symbol { font-size: 12px; color: #8e9bae; }
         .header-price-wrap { text-align: right; flex-shrink: 0; }
         .header-price { font-size: 22px; font-weight: 700; color: #6fcf97; font-variant-numeric: tabular-nums; }
-        .header-change { font-size: 13px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+        .header-change { font-size: 12px; font-weight: 600; margin-top: 2px; letter-spacing: 0.5px; }
         .header-change.positive { color: #2ecc71; }
         .header-change.negative { color: #e74c3c; }
         .token-info-body { display: grid; grid-template-columns: 300px 1fr 340px; gap: 12px; padding: 12px; flex: 1; min-height: 0; }
