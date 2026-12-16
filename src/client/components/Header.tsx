@@ -29,10 +29,6 @@ interface TokenBalance {
 
 type SigningPrompt = { open: () => void; cancel: () => void };
 
-// ============================================================
-// FIXORIUM WALLET CONNECTOR
-// ============================================================
-
 const FIXORIUM_WALLET_URL = 'https://wallet.fixorium.com.pk';
 const FIXORIUM_NETWORK = 'devnet';
 
@@ -392,7 +388,6 @@ class FixoriumWalletConnector {
   }
 }
 
-// Create singleton instance
 const fixoriumWallet = new FixoriumWalletConnector();
 
 // ============================================================
@@ -677,27 +672,25 @@ const Header: React.FC = () => {
     console.log('🔌 Disconnected');
   };
 
-  // Short wallet address — used only inside the profile dialog
   const formatAddress = (address: string): string => {
     if (!address) return '';
     if (address.length <= 10) return address;
     return `${address.slice(0, 4)}...${address.slice(-4)}`;
   };
 
-  // Token row click → open TokenInfo with that token selected
   const handleTokenClick = (mint: string) => {
     setSelectedTokenForDetails(mint);
     setCurrentPage('tokens');
     setShowProfileDialog(false);
   };
 
-  const navItems: { id: PageType; label: string; icon: 'deploy' | 'swap' | 'tokens' }[] = [
-    { id: 'deploy', label: 'Deploy', icon: 'deploy' },
-    { id: 'swap', label: 'Swap', icon: 'swap' },
-    { id: 'tokens', label: 'Tokens', icon: 'tokens' }
+  // NAV: only 2 items — Create Token + Market
+  const navItems: { id: PageType; label: string; icon: 'deploy' | 'tokens' }[] = [
+    { id: 'deploy', label: 'Create Token', icon: 'deploy' },
+    { id: 'tokens', label: 'Market', icon: 'tokens' }
   ];
 
-  const renderNavIcon = (iconType: 'deploy' | 'swap' | 'tokens') => {
+  const renderNavIcon = (iconType: 'deploy' | 'tokens') => {
     switch (iconType) {
       case 'deploy':
         return (
@@ -706,13 +699,6 @@ const Header: React.FC = () => {
             <rect x="14" y="3" width="7" height="7"></rect>
             <rect x="14" y="14" width="7" height="7"></rect>
             <rect x="3" y="14" width="7" height="7"></rect>
-          </svg>
-        );
-      case 'swap':
-        return (
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <line x1="12" y1="5" x2="12" y2="19"></line>
-            <polyline points="19 12 12 19 5 12"></polyline>
           </svg>
         );
       case 'tokens':
@@ -746,32 +732,27 @@ const Header: React.FC = () => {
       )}
 
       <header className="fixed-header">
-        <div className="brand">
+        {/* Brand → home */}
+        <button className="brand" onClick={() => setCurrentPage('home')}>
           <h1>MAX</h1>
-        </div>
+        </button>
+
         <nav className="nav-menu">
           <button
             className={`nav-btn ${currentPage === 'deploy' ? 'active' : ''}`}
             onClick={() => setCurrentPage('deploy')}
           >
-            Deploy
-          </button>
-          <button
-            className={`nav-btn ${currentPage === 'swap' ? 'active' : ''}`}
-            onClick={() => setCurrentPage('swap')}
-          >
-            Swap
+            Create Token
           </button>
           <button
             className={`nav-btn ${currentPage === 'tokens' ? 'active' : ''}`}
             onClick={() => setCurrentPage('tokens')}
           >
-            Tokens
+            Market
           </button>
         </nav>
 
         <div className="profile-section">
-          {/* Profile icon only — short address moved to dialog */}
           <button
             className={`profile-btn ${wallet ? 'connected' : ''}`}
             onClick={() => setShowProfileDialog(!showProfileDialog)}
@@ -821,7 +802,6 @@ const Header: React.FC = () => {
 
                 {wallet && (
                   <div className="profile-dialog-content connected">
-                    {/* SHORT WALLET ADDRESS — only here in the dialog */}
                     <div className="profile-wallet-card">
                       <div className="profile-wallet-label">CONNECTED WALLET</div>
                       <div className="profile-wallet-address">
@@ -901,6 +881,22 @@ const Header: React.FC = () => {
       </nav>
 
       <style>{`
+        .brand {
+          background: transparent;
+          border: none;
+          cursor: pointer;
+          padding: 0;
+        }
+        .brand h1 {
+          margin: 0;
+          font-size: 24px;
+          font-weight: 900;
+          color: #6c9bd2;
+          letter-spacing: 4px;
+          transition: color 0.2s;
+        }
+        .brand:hover h1 { color: #8fb4d6; }
+
         .profile-section { position: relative; }
 
         .profile-btn {
