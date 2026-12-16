@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import Header from './client/components/Header';
 import DeployTokenPage from './client/lib/pages/DeployTokenPage';
+import TokenRowList from './client/lib/pages/TokenRowList';
 import TokenDetailsPage from './client/lib/pages/TokenDetailsPage';
 import { AppContext, AppContextType } from './client/context/AppContext';
 import { MaxDexClient } from './client/lib/maxDexClient';
@@ -44,11 +45,10 @@ const App: React.FC = () => {
       setDexClient(null);
       return;
     }
-
     setDexClient(new MaxDexClient(new Connection(DEVNET_RPC), wallet));
   }, [wallet]);
 
-  // Save to localStorage when data changes
+  // Persist to localStorage
   useEffect(() => {
     if (deployedTokens.length > 0) {
       localStorage.setItem('MAX_deployed', JSON.stringify(deployedTokens));
@@ -60,6 +60,13 @@ const App: React.FC = () => {
       localStorage.setItem('MAX_pools', JSON.stringify(pools));
     }
   }, [pools]);
+
+  // Auto-select first token when entering the tokens page
+  useEffect(() => {
+    if (currentPage === 'tokens' && !selectedTokenForDetails && deployedTokens.length > 0) {
+      setSelectedTokenForDetails(deployedTokens[0].mint);
+    }
+  }, [currentPage, selectedTokenForDetails, deployedTokens]);
 
   const contextValue: AppContextType = {
     wallet,
@@ -83,6 +90,9 @@ const App: React.FC = () => {
       case 'tokens':
         return (
           <div className="page-layout">
+            <div className="page-left">
+              <TokenRowList />
+            </div>
             <div className="page-right">
               {selectedTokenForDetails ? (
                 <TokenDetailsPage />
