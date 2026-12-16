@@ -1,6 +1,6 @@
 import * as anchor from "@coral-xyz/anchor";
 import { Program } from "@coral-xyz/anchor";
-import { PublicKey, Keypair, Connection, SystemProgram, Transaction, VersionedTransaction, TransactionMessage, TransactionInstruction } from "@solana/web3.js";
+import { PublicKey, Keypair, Connection, SystemProgram, Transaction, VersionedTransaction } from "@solana/web3.js";
 import bs58 from "bs58";
 import {
   TOKEN_PROGRAM_ID,
@@ -142,7 +142,56 @@ export class MaxDexClient {
     throw new Error('Address is not owned by an SPL token program');
   }
 
-  // ---- deployToken: SPL mint only. Metadata attached separately via attachMetadata() ----
+  // ---- shared: sign + send a Transaction with finalized blockhash + retry ----
+
+  private async signAndSendWithRetry(
+    tx: Transaction,
+    extraSigners: Keypair[] = [],
+    maxAttempts: number = 5
+  ): Promise<string> {
+    const authority = this.provider.wallet.publicKey;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const { blockhash, lastValidBlockHeight } =
+        await this.connection.getLatestBlockhash('finalized');
+      tx.recentBlockhash = blockhash;
+      tx.feePayer = authority;
+
+      for (const s of extraSigners) tx.partialSign(s);
+      const signed = await this.provider.wallet.signTransaction(tx);
+
+      try {
+        const raw = signed.serialize();
+        const signature = await this.connection.sendRawTransaction(raw, {
+          skipPreflight: attempt > 0,
+          preflightCommitment: 'finalized',
+          maxRetries: 2,
+        });
+        await this.connection.confirmTransaction(
+          { signature, blockhash, lastValidBlockHeight },
+          'confirmed'
+        );
+        this.lastTx = signature;
+        return signature;
+      } catch (e: any) {
+        const msg = e?.message || '';
+        const isBlockhashError =
+          msg.includes('Blockhash not found') ||
+          msg.includes('BlockhashNotFound') ||
+          msg.includes('block height exceeded');
+        if (isBlockhashError && attempt < maxAttempts - 1) {
+          console.warn(`[send] blockhash expired, retrying (${attempt + 1}/${maxAttempts})`);
+          continue;
+        }
+        if (msg.includes('insufficient funds')) {
+          throw new Error('Insufficient SOL for transaction fees and account creation');
+        }
+        throw e;
+      }
+    }
+    throw new Error('Transaction failed: blockhash kept expiring during signing');
+  }
+
+  // ---- deployToken: SPL mint only ----
 
   async deployToken(
     name: string,
@@ -188,58 +237,12 @@ export class MaxDexClient {
       ? [configInstruction, deployInstruction]
       : [deployInstruction];
 
-    const MAX_ATTEMPTS = 5;
-    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-      const { blockhash, lastValidBlockHeight } =
-        await this.connection.getLatestBlockhash('finalized');
-
-      const tx = new Transaction({
-        feePayer: authority,
-        recentBlockhash: blockhash,
-      });
-      tx.add(...instructions);
-
-      tx.partialSign(mintKeypair);
-      const signed = await this.provider.wallet.signTransaction(tx);
-
-      try {
-        const raw = signed.serialize();
-        const signature = await this.connection.sendRawTransaction(raw, {
-          skipPreflight: attempt > 0,
-          preflightCommitment: 'finalized',
-          maxRetries: 2,
-        });
-
-        await this.connection.confirmTransaction(
-          { signature, blockhash, lastValidBlockHeight },
-          'confirmed'
-        );
-
-        this.lastTx = signature;
-        return mintKeypair.publicKey;
-      } catch (e: any) {
-        const msg = e?.message || '';
-        const isBlockhashError =
-          msg.includes('Blockhash not found') ||
-          msg.includes('BlockhashNotFound') ||
-          msg.includes('block height exceeded');
-
-        if (isBlockhashError && attempt < MAX_ATTEMPTS - 1) {
-          console.warn(`[deployToken] blockhash expired, retrying (${attempt + 1}/${MAX_ATTEMPTS})`);
-          continue;
-        }
-
-        if (msg.includes('insufficient funds')) {
-          throw new Error('Insufficient SOL for transaction fees and account creation');
-        }
-        throw e;
-      }
-    }
-
-    throw new Error('Token deployment failed: blockhash kept expiring during signing');
+    const tx = new Transaction().add(...instructions);
+    await this.signAndSendWithRetry(tx, [mintKeypair]);
+    return mintKeypair.publicKey;
   }
 
-  // ---- attachMetadata: backend builds tx, browser wallet signs ----
+  // ---- attachMetadata ----
 
   private async fetchMetadataTransaction(
     mint: PublicKey,
@@ -249,7 +252,6 @@ export class MaxDexClient {
     network: string
   ): Promise<Transaction | VersionedTransaction> {
     const authority = this.provider.wallet.publicKey;
-
     const res = await fetch(ATTACH_METADATA_ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -287,7 +289,6 @@ export class MaxDexClient {
     network: string = 'devnet'
   ): Promise<string> {
     const tx = await this.fetchMetadataTransaction(mint, name, symbol, uri, network);
-
     const signed = await this.provider.wallet.signTransaction(tx);
     const raw = signed.serialize();
     const signature = await this.connection.sendRawTransaction(raw, {
@@ -303,6 +304,8 @@ export class MaxDexClient {
   async getTokenInfo(mint: PublicKey): Promise<any> {
     return this.program.account.tokenInfo.fetch(getTokenInfoAddress(mint));
   }
+
+  // ---- createPool: manual build + sendWithRetry ----
 
   async createPool(tokenA: PublicKey, tokenB: PublicKey, feeBps: number): Promise<PublicKey> {
     if (!tokenA || !tokenB) throw new Error('Token addresses are required');
@@ -323,35 +326,28 @@ export class MaxDexClient {
     const tokenProgramA = await this.getTokenProgramId(mintA);
     const tokenProgramB = await this.getTokenProgramId(mintB);
 
-    try {
-      const tx = await this.executeRpcWithTimeout(
-        this.program.methods
-          .createPool(feeBps)
-          .accounts({
-            authority: this.provider.wallet.publicKey,
-            config: getConfigAddress(),
-            tokenProgramA,
-            tokenProgramB,
-            tokenProgramLp: TOKEN_PROGRAM_ID,
-            mintA,
-            mintB,
-            pool,
-            poolAuthority: getPoolAuthorityAddress(pool),
-            vaultA: PublicKey.findProgramAddressSync([SEED_VAULT_A, pool.toBuffer()], DEX_PROGRAM_ID)[0],
-            vaultB: PublicKey.findProgramAddressSync([SEED_VAULT_B, pool.toBuffer()], DEX_PROGRAM_ID)[0],
-            lpMint: PublicKey.findProgramAddressSync([SEED_LP_MINT, pool.toBuffer()], DEX_PROGRAM_ID)[0],
-            systemProgram: SystemProgram.programId,
-          } as any)
-          .rpc()
-      );
+    const ix = await this.program.methods
+      .createPool(feeBps)
+      .accounts({
+        authority: this.provider.wallet.publicKey,
+        config: getConfigAddress(),
+        tokenProgramA,
+        tokenProgramB,
+        tokenProgramLp: TOKEN_PROGRAM_ID,
+        mintA,
+        mintB,
+        pool,
+        poolAuthority: getPoolAuthorityAddress(pool),
+        vaultA: PublicKey.findProgramAddressSync([SEED_VAULT_A, pool.toBuffer()], DEX_PROGRAM_ID)[0],
+        vaultB: PublicKey.findProgramAddressSync([SEED_VAULT_B, pool.toBuffer()], DEX_PROGRAM_ID)[0],
+        lpMint: PublicKey.findProgramAddressSync([SEED_LP_MINT, pool.toBuffer()], DEX_PROGRAM_ID)[0],
+        systemProgram: SystemProgram.programId,
+      } as any)
+      .instruction();
 
-      await this.confirmTx(tx);
-      this.lastTx = tx;
-      return pool;
-    } catch (e: any) {
-      if (e.message?.includes('insufficient funds')) throw new Error('Insufficient SOL for transaction fees and account creation');
-      throw e;
-    }
+    const tx = new Transaction().add(ix);
+    await this.signAndSendWithRetry(tx);
+    return pool;
   }
 
   private async buildPoolAccounts(pool: PublicKey, poolAccount: any, user: PublicKey) {
@@ -397,42 +393,28 @@ export class MaxDexClient {
     const onChainAmountA = sameOrder ? amountA : amountB;
     const onChainAmountB = sameOrder ? amountB : amountA;
 
-    try {
-      const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
-      const tx = await this.executeRpcWithTimeout(
-        this.program.methods
-          .addLiquidity(new anchor.BN(onChainAmountA), new anchor.BN(onChainAmountB), new anchor.BN(minLp))
-          .accounts({ user: userPublicKey, ...accounts } as any)
-          .rpc()
-      );
-      await this.confirmTx(tx);
-      this.lastTx = tx;
-      return tx;
-    } catch (e: any) {
-      if (e.message?.includes('insufficient funds')) throw new Error('Insufficient SOL for transaction fees');
-      throw e;
-    }
+    const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
+    const ix = await this.program.methods
+      .addLiquidity(new anchor.BN(onChainAmountA), new anchor.BN(onChainAmountB), new anchor.BN(minLp))
+      .accounts({ user: userPublicKey, ...accounts } as any)
+      .instruction();
+
+    const tx = new Transaction().add(ix);
+    return this.signAndSendWithRetry(tx);
   }
 
   async removeLiquidity(pool: PublicKey, lpAmount: number, minA: number = 0, minB: number = 0): Promise<string> {
     const userPublicKey = this.provider.wallet.publicKey;
     const poolAccount = await this.program.account.pool.fetch(pool) as any;
+    const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
 
-    try {
-      const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
-      const tx = await this.executeRpcWithTimeout(
-        this.program.methods
-          .removeLiquidity(new anchor.BN(lpAmount), new anchor.BN(minA), new anchor.BN(minB))
-          .accounts({ user: userPublicKey, ...accounts } as any)
-          .rpc()
-      );
-      await this.confirmTx(tx);
-      this.lastTx = tx;
-      return tx;
-    } catch (e: any) {
-      if (e.message?.includes('insufficient funds')) throw new Error('Insufficient SOL for transaction fees');
-      throw e;
-    }
+    const ix = await this.program.methods
+      .removeLiquidity(new anchor.BN(lpAmount), new anchor.BN(minA), new anchor.BN(minB))
+      .accounts({ user: userPublicKey, ...accounts } as any)
+      .instruction();
+
+    const tx = new Transaction().add(ix);
+    return this.signAndSendWithRetry(tx);
   }
 
   async swap(
@@ -449,61 +431,46 @@ export class MaxDexClient {
     const poolAccount = await this.program.account.pool.fetch(pool) as any;
     const aToB = tokenIn.equals(poolAccount.mintA);
 
-    try {
-      const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
-      const tx = await this.executeRpcWithTimeout(
-        this.program.methods
-          .swap(new anchor.BN(amountIn), new anchor.BN(minAmountOut), aToB)
-          .accounts({ user: userPublicKey, ...accounts } as any)
-          .rpc()
-      );
-      await this.confirmTx(tx);
-      this.lastTx = tx;
-      return tx;
-    } catch (e: any) {
-      if (e.message?.includes('insufficient funds')) throw new Error('Insufficient SOL for transaction fees');
-      throw e;
-    }
+    const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
+    const ix = await this.program.methods
+      .swap(new anchor.BN(amountIn), new anchor.BN(minAmountOut), aToB)
+      .accounts({ user: userPublicKey, ...accounts } as any)
+      .instruction();
+
+    const tx = new Transaction().add(ix);
+    return this.signAndSendWithRetry(tx);
   }
 
   async withdrawProtocolFees(pool: PublicKey, amountA: number, amountB: number): Promise<string> {
     const adminPublicKey = this.provider.wallet.publicKey;
     const poolAccount = await this.program.account.pool.fetch(pool) as any;
+    const tokenProgramA = await this.getTokenProgramId(poolAccount.mintA);
+    const tokenProgramB = await this.getTokenProgramId(poolAccount.mintB);
+    const adminTokenA = await this.ensureAssociatedTokenAccount(poolAccount.mintA, adminPublicKey);
+    const adminTokenB = await this.ensureAssociatedTokenAccount(poolAccount.mintB, adminPublicKey);
 
-    try {
-      const tokenProgramA = await this.getTokenProgramId(poolAccount.mintA);
-      const tokenProgramB = await this.getTokenProgramId(poolAccount.mintB);
-      const adminTokenA = await this.ensureAssociatedTokenAccount(poolAccount.mintA, adminPublicKey);
-      const adminTokenB = await this.ensureAssociatedTokenAccount(poolAccount.mintB, adminPublicKey);
+    const ix = await this.program.methods
+      .withdrawProtocolFees(new anchor.BN(amountA), new anchor.BN(amountB))
+      .accounts({
+        admin: adminPublicKey,
+        config: getConfigAddress(),
+        tokenProgramA,
+        tokenProgramB,
+        pool,
+        poolAuthority: getPoolAuthorityAddress(pool),
+        mintA: poolAccount.mintA,
+        mintB: poolAccount.mintB,
+        vaultA: poolAccount.vaultA,
+        vaultB: poolAccount.vaultB,
+        adminTokenA,
+        adminTokenB,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      } as any)
+      .instruction();
 
-      const tx = await this.executeRpcWithTimeout(
-        this.program.methods
-          .withdrawProtocolFees(new anchor.BN(amountA), new anchor.BN(amountB))
-          .accounts({
-            admin: adminPublicKey,
-            config: getConfigAddress(),
-            tokenProgramA,
-            tokenProgramB,
-            pool,
-            poolAuthority: getPoolAuthorityAddress(pool),
-            mintA: poolAccount.mintA,
-            mintB: poolAccount.mintB,
-            vaultA: poolAccount.vaultA,
-            vaultB: poolAccount.vaultB,
-            adminTokenA,
-            adminTokenB,
-            associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          } as any)
-          .rpc()
-      );
-      await this.confirmTx(tx);
-      this.lastTx = tx;
-      return tx;
-    } catch (e: any) {
-      if (e.message?.includes('insufficient funds')) throw new Error('Insufficient SOL for transaction fees');
-      throw e;
-    }
+    const tx = new Transaction().add(ix);
+    return this.signAndSendWithRetry(tx);
   }
 
   async getPoolAccount(pool: PublicKey): Promise<any> {
