@@ -1,19 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import Header from './client/components/Header';
+import HomePage from './client/lib/pages/HomePage';
 import DeployTokenPage from './client/lib/pages/DeployTokenPage';
-import SwapRouterPage from './client/lib/pages/SwapRouterPage';
 import TokenInfo from './client/lib/pages/TokenInfo';
 import TokenDetailsPage from './client/lib/pages/TokenDetailsPage';
 import { AppContext, AppContextType } from './client/context/AppContext';
 import { MaxDexClient } from './client/lib/maxDexClient';
 import { Connection } from '@solana/web3.js';
 
-export type PageType = 'deploy' | 'swap' | 'tokens' | 'tokenDetail';
+export type PageType = 'home' | 'deploy' | 'tokens' | 'tokenDetail';
 
 const DEVNET_RPC = 'https://devnet.helius-rpc.com/?api-key=5b23be01-d173-442f-b05a-f923a192e8b2';
 
 const App: React.FC = () => {
-  const [currentPage, setCurrentPage] = useState<PageType>('deploy');
+  const [currentPage, setCurrentPage] = useState<PageType>('home');
   const [wallet, setWallet] = useState<any>(null);
   const [deployedTokens, setDeployedTokens] = useState<any[]>([]);
   const [pools, setPools] = useState<any[]>([]);
@@ -61,10 +61,10 @@ const App: React.FC = () => {
 
   const renderPageLayout = () => {
     switch (currentPage) {
+      case 'home':
+        return <HomePage />;
       case 'deploy':
         return <DeployTokenPage />;
-      case 'swap':
-        return <SwapRouterPage />;
       case 'tokens':
         return <TokenInfo />;
       case 'tokenDetail':
