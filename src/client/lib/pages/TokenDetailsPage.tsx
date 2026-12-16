@@ -1,11 +1,9 @@
+// src/client/lib/pages/TokenDetailsPage.tsx
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { PublicKey, Connection } from '@solana/web3.js';
 
-// SPL Token Program — holds token accounts (holders, signatures live here)
 const TOKEN_PROGRAM_ID = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
-
-// MAX DEX Program — your program. Stores TokenInfo PDA per mint + pools.
 const DEX_PROGRAM_ID = new PublicKey('G1A5GRXGzLNnfRB7M3XggYdUoFJqFQ81c1tanwqW5zRU');
 
 const RPC_BY_NETWORK: Record<string, string> = {
@@ -15,7 +13,7 @@ const RPC_BY_NETWORK: Record<string, string> = {
 };
 
 const TokenDetailsPage: React.FC = () => {
-  const { deployedTokens, selectedTokenForDetails, dexClient, pools } = useAppContext();
+  const { deployedTokens, selectedTokenForDetails, dexClient, pools, setCurrentPage } = useAppContext();
   const [holders, setHolders] = useState<any[]>([]);
   const [programMetadata, setProgramMetadata] = useState<any>(null);
   const [poolsWithToken, setPoolsWithToken] = useState<any[]>([]);
@@ -79,9 +77,7 @@ const TokenDetailsPage: React.FC = () => {
         try {
           const sigs = await connection.getSignaturesForAddress(account.pubkey, { limit: 20 });
           allSignatures.push(...sigs);
-        } catch (e) {
-          // skip
-        }
+        } catch (e) { /* skip */ }
       }
 
       const uniqueSigs = Array.from(new Map(allSignatures.map((s) => [s.signature, s])).values());
@@ -109,7 +105,16 @@ const TokenDetailsPage: React.FC = () => {
   }, [loadTokenDetails, loadProgramMetadata, findPoolsWithToken, loadTransactionHistory]);
 
   if (!selectedTokenForDetails) {
-    return <div className="empty-detail">Select a token to view details</div>;
+    return (
+      <div className="token-details-full-layout">
+        <div className="token-details-topbar">
+          <button className="back-btn" onClick={() => setCurrentPage('tokens')}>
+            ← BACK TO TOKENS
+          </button>
+        </div>
+        <div className="empty-detail">Select a token to view details</div>
+      </div>
+    );
   }
 
   const humanSupply = tokenData?.totalSupply ?? 0;
@@ -132,6 +137,13 @@ const TokenDetailsPage: React.FC = () => {
 
   return (
     <div className="token-details-full-layout">
+      {/* Top bar with back button */}
+      <div className="token-details-topbar">
+        <button className="back-btn" onClick={() => setCurrentPage('tokens')}>
+          ← BACK TO TOKENS
+        </button>
+      </div>
+
       {/* Header */}
       <div className="token-header-banner">
         <div className="token-header-content">
@@ -164,7 +176,6 @@ const TokenDetailsPage: React.FC = () => {
 
       {/* Cards grid */}
       <div className="cards-grid">
-        {/* Info */}
         {tokenData && (
           <div className="info-card">
             <h3 className="card-title">Information</h3>
@@ -213,7 +224,6 @@ const TokenDetailsPage: React.FC = () => {
           </div>
         )}
 
-        {/* Statistics */}
         <div className="info-card">
           <h3 className="card-title">Statistics</h3>
           <div className="card-content">
@@ -224,7 +234,6 @@ const TokenDetailsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Trade history */}
         <div className="info-card">
           <h3 className="card-title">Trade Execution History</h3>
           <div className="card-content">
@@ -246,7 +255,6 @@ const TokenDetailsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Pools */}
         <div className="info-card">
           <h3 className="card-title">Liquidity Pools ({poolsWithToken.length})</h3>
           <div className="card-content">
@@ -270,7 +278,6 @@ const TokenDetailsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Holders */}
         <div className="info-card">
           <h3 className="card-title">Top Holders</h3>
           <div className="card-content">
@@ -298,7 +305,10 @@ const TokenDetailsPage: React.FC = () => {
       </div>
 
       <style>{`
-        .token-details-full-layout { display: flex; flex-direction: column; gap: 20px; width: 100%; padding: 20px; background: linear-gradient(135deg, #0f1419 0%, #151d28 100%); border-radius: 16px; overflow-y: auto; }
+        .token-details-full-layout { display: flex; flex-direction: column; gap: 20px; width: 100%; padding: 0 20px 20px; background: linear-gradient(135deg, #0f1419 0%, #151d28 100%); border-radius: 16px; overflow-y: auto; min-height: 100vh; }
+        .token-details-topbar { display: flex; align-items: center; padding: 16px 0 12px; margin-bottom: 4px; }
+        .back-btn { padding: 8px 16px; background: rgba(108, 155, 210, 0.1); border: 1px solid #6c9bd2; border-radius: 6px; color: #6c9bd2; font-size: 12px; font-weight: 700; cursor: pointer; letter-spacing: 1px; transition: all 0.2s; }
+        .back-btn:hover { background: rgba(108, 155, 210, 0.2); transform: translateX(-2px); }
         .token-header-banner { background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%); border-radius: 12px; padding: 20px; display: flex; align-items: center; }
         .token-header-content { display: flex; align-items: center; gap: 16px; width: 100%; }
         .token-header-info { display: flex; align-items: center; gap: 16px; }
@@ -341,12 +351,12 @@ const TokenDetailsPage: React.FC = () => {
         .holder-amount { color: #6fcf97; font-weight: 500; }
         .holder-percentage { color: #8e9bae; font-size: 10px; }
         .empty-state { text-align: center; color: #8e9bae; font-size: 13px; padding: 20px; }
-        .empty-detail { display: flex; align-items: center; justify-content: center; height: 100%; color: #5a6e8a; font-size: 14px; }
+        .empty-detail { display: flex; align-items: center; justify-content: center; flex: 1; color: #5a6e8a; font-size: 14px; padding: 60px 20px; }
         @media (max-width: 1024px) {
           .cards-grid { grid-template-columns: 1fr; }
         }
         @media (max-width: 768px) {
-          .token-details-full-layout { padding: 12px; gap: 12px; }
+          .token-details-full-layout { padding: 0 12px 12px; gap: 12px; }
           .token-header-symbol { font-size: 24px; }
           .birdeye-chart-wrapper { height: 300px; }
           .holder-item { grid-template-columns: 1fr; gap: 6px; }
