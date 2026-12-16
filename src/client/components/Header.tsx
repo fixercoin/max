@@ -400,7 +400,16 @@ const fixoriumWallet = new FixoriumWalletConnector();
 // ============================================================
 
 const Header: React.FC = () => {
-  const { wallet, setWallet, currentPage, setCurrentPage, deployedTokens, dexClient } = useAppContext();
+  const {
+    wallet,
+    setWallet,
+    currentPage,
+    setCurrentPage,
+    deployedTokens,
+    dexClient,
+    setSelectedTokenForDetails,
+  } = useAppContext();
+
   const [walletStatus, setWalletStatus] = useState<string>('');
   const [isConnecting, setIsConnecting] = useState(false);
   const [selectedWallet, setSelectedWallet] = useState<string>('fixorium');
@@ -414,7 +423,6 @@ const Header: React.FC = () => {
     return () => fixoriumWallet.setSigningPromptHandler(null);
   }, []);
 
-  // Check stored connection on mount
   useEffect(() => {
     const stored = localStorage.getItem('fixorium_connection');
     if (stored) {
@@ -509,7 +517,6 @@ const Header: React.FC = () => {
     return () => window.removeEventListener('message', handleMessage);
   }, [setWallet]);
 
-  // Load token balances when profile dialog opens + wallet connected
   const loadTokenBalances = useCallback(async () => {
     if (!wallet || !dexClient || !deployedTokens || deployedTokens.length === 0) {
       setTokenBalances([]);
@@ -660,6 +667,7 @@ const Header: React.FC = () => {
     setWalletStatus('');
     setIsConnecting(false);
     setShowProfileDialog(false);
+    setTokenBalances([]);
 
     if (window.walletWindow && !window.walletWindow.closed) {
       window.walletWindow.close();
@@ -669,10 +677,18 @@ const Header: React.FC = () => {
     console.log('🔌 Disconnected');
   };
 
+  // Short wallet address for display
   const formatAddress = (address: string): string => {
     if (!address) return '';
-    if (address.length <= 12) return address;
-    return `${address.slice(0, 6)}...${address.slice(-4)}`;
+    if (address.length <= 10) return address;
+    return `${address.slice(0, 4)}...${address.slice(-4)}`;
+  };
+
+  // Navigate to TokenInfo with the clicked token selected
+  const handleTokenClick = (mint: string) => {
+    setSelectedTokenForDetails(mint);
+    setCurrentPage('tokens');
+    setShowProfileDialog(false);
   };
 
   const navItems: { id: PageType; label: string; icon: 'deploy' | 'swap' | 'tokens' }[] = [
@@ -754,7 +770,6 @@ const Header: React.FC = () => {
           </button>
         </nav>
 
-        {/* PROFILE ICON */}
         <div className="profile-section">
           <button
             className={`profile-btn ${wallet ? 'connected' : ''}`}
@@ -765,14 +780,18 @@ const Header: React.FC = () => {
               <circle cx="12" cy="8" r="4"></circle>
               <path d="M4 21v-1a8 8 0 0 1 8-8 8 8 0 0 1 8 8v1"></path>
             </svg>
-            {wallet && <span className="profile-dot" />}
+            {wallet && (
+              <>
+                <span className="profile-dot" />
+                <span className="profile-short-addr">{formatAddress(wallet.publicKey)}</span>
+              </>
+            )}
           </button>
 
           {showProfileDialog && (
             <>
               <div className="profile-overlay" onClick={() => setShowProfileDialog(false)} />
               <div className="profile-dialog">
-                {/* Header */}
                 <div className="profile-dialog-header">
                   <h3>{wallet ? 'Wallet' : 'Connect Wallet'}</h3>
                   <button
@@ -783,7 +802,6 @@ const Header: React.FC = () => {
                   </button>
                 </div>
 
-                {/* Not connected: wallet options */}
                 {!wallet && (
                   <div className="profile-dialog-content">
                     {walletOptions.map((option) => (
@@ -805,24 +823,22 @@ const Header: React.FC = () => {
                   </div>
                 )}
 
-                {/* Connected: wallet info + token balances + logout */}
                 {wallet && (
                   <div className="profile-dialog-content connected">
-                    {/* Wallet address */}
                     <div className="profile-wallet-card">
                       <div className="profile-wallet-label">CONNECTED WALLET</div>
                       <div className="profile-wallet-address">
-                        {wallet.publicKey}
+                        {formatAddress(wallet.publicKey)}
                       </div>
                       <button
                         className="profile-copy-btn"
                         onClick={() => navigator.clipboard.writeText(wallet.publicKey)}
+                        title={wallet.publicKey}
                       >
                         COPY
                       </button>
                     </div>
 
-                    {/* Tokens */}
                     <div className="profile-tokens-section">
                       <div className="profile-tokens-title">YOUR TOKENS</div>
                       {loadingBalances ? (
@@ -832,7 +848,13 @@ const Header: React.FC = () => {
                       ) : (
                         <div className="profile-token-list">
                           {tokenBalances.map((tb) => (
-                            <div key={tb.mint} className="profile-token-row">
+                            <div
+                              key={tb.mint}
+                              className="profile-token-row"
+                              onClick={() => handleTokenClick(tb.mint)}
+                              role="button"
+                              tabIndex={0}
+                            >
                               {tb.logo ? (
                                 <img src={tb.logo} alt={tb.symbol} className="profile-token-logo" />
                               ) : (
@@ -847,13 +869,13 @@ const Header: React.FC = () => {
                               <div className="profile-token-balance">
                                 {tb.balance.toLocaleString(undefined, { maximumFractionDigits: 4 })}
                               </div>
+                              <div className="profile-token-arrow">→</div>
                             </div>
                           ))}
                         </div>
                       )}
                     </div>
 
-                    {/* Logout */}
                     <button
                       className="profile-logout-btn"
                       onClick={handleDisconnectWallet}
@@ -882,40 +904,38 @@ const Header: React.FC = () => {
       </nav>
 
       <style>{`
-        .profile-section {
-          position: relative;
-        }
+        .profile-section { position: relative; }
 
         .profile-btn {
           position: relative;
-          width: 40px;
+          min-width: 40px;
           height: 40px;
           display: flex;
           align-items: center;
           justify-content: center;
+          gap: 6px;
+          padding: 0 10px;
           background: rgba(108, 155, 210, 0.1);
           border: 1px solid #232a36;
-          border-radius: 50%;
+          border-radius: 20px;
           color: #8e9bae;
           cursor: pointer;
           transition: all 0.2s;
         }
-        .profile-btn:hover {
-          border-color: #6c9bd2;
-          color: #6c9bd2;
-        }
-        .profile-btn.connected {
-          border-color: #6fcf97;
+        .profile-btn:hover { border-color: #6c9bd2; color: #6c9bd2; }
+        .profile-btn.connected { border-color: #6fcf97; color: #6fcf97; }
+        .profile-icon { width: 20px; height: 20px; flex-shrink: 0; }
+        .profile-short-addr {
+          font-size: 11px;
+          font-weight: 700;
+          font-family: 'Courier New', monospace;
+          letter-spacing: 0.5px;
           color: #6fcf97;
-        }
-        .profile-icon {
-          width: 20px;
-          height: 20px;
         }
         .profile-dot {
           position: absolute;
-          top: 6px;
-          right: 6px;
+          top: 4px;
+          right: 4px;
           width: 8px;
           height: 8px;
           background: #6fcf97;
@@ -993,9 +1013,7 @@ const Header: React.FC = () => {
           gap: 8px;
           overflow-y: auto;
         }
-        .profile-dialog-content.connected {
-          gap: 12px;
-        }
+        .profile-dialog-content.connected { gap: 12px; }
 
         .wallet-option {
           padding: 12px 16px;
@@ -1013,10 +1031,7 @@ const Header: React.FC = () => {
           border-color: #6c9bd2;
           background: rgba(108, 155, 210, 0.08);
         }
-        .wallet-option:disabled {
-          opacity: 0.5;
-          cursor: not-allowed;
-        }
+        .wallet-option:disabled { opacity: 0.5; cursor: not-allowed; }
 
         .wallet-status {
           padding: 8px 12px;
@@ -1024,11 +1039,8 @@ const Header: React.FC = () => {
           color: #8e9bae;
           text-align: center;
         }
-        .wallet-status.wallet-error {
-          color: #e74c3c;
-        }
+        .wallet-status.wallet-error { color: #e74c3c; }
 
-        /* Connected state */
         .profile-wallet-card {
           background: #0a0e15;
           border: 1px solid #1e2a3a;
@@ -1045,10 +1057,10 @@ const Header: React.FC = () => {
         }
         .profile-wallet-address {
           font-family: 'Courier New', monospace;
-          font-size: 11px;
+          font-size: 14px;
+          font-weight: 700;
           color: #e6edf5;
-          word-break: break-all;
-          padding-right: 40px;
+          padding-right: 50px;
         }
         .profile-copy-btn {
           position: absolute;
@@ -1064,15 +1076,9 @@ const Header: React.FC = () => {
           cursor: pointer;
           letter-spacing: 0.5px;
         }
-        .profile-copy-btn:hover {
-          background: rgba(108, 155, 210, 0.3);
-        }
+        .profile-copy-btn:hover { background: rgba(108, 155, 210, 0.3); }
 
-        .profile-tokens-section {
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-        }
+        .profile-tokens-section { display: flex; flex-direction: column; gap: 8px; }
         .profile-tokens-title {
           font-size: 10px;
           font-weight: 700;
@@ -1094,12 +1100,19 @@ const Header: React.FC = () => {
         }
         .profile-token-row {
           display: grid;
-          grid-template-columns: 28px 1fr auto;
+          grid-template-columns: 28px 1fr auto 14px;
           gap: 8px;
           align-items: center;
           padding: 8px;
           background: #0a0e15;
+          border: 1px solid transparent;
           border-radius: 6px;
+          cursor: pointer;
+          transition: all 0.2s;
+        }
+        .profile-token-row:hover {
+          background: rgba(108, 155, 210, 0.1);
+          border-color: #6c9bd2;
         }
         .profile-token-logo, .profile-token-logo-placeholder {
           width: 28px;
@@ -1140,6 +1153,11 @@ const Header: React.FC = () => {
           font-variant-numeric: tabular-nums;
           text-align: right;
         }
+        .profile-token-arrow {
+          font-size: 12px;
+          color: #6c9bd2;
+          text-align: center;
+        }
 
         .profile-logout-btn {
           padding: 12px;
@@ -1153,21 +1171,16 @@ const Header: React.FC = () => {
           letter-spacing: 1px;
           transition: all 0.2s;
         }
-        .profile-logout-btn:hover {
-          background: rgba(231, 76, 60, 0.3);
-        }
+        .profile-logout-btn:hover { background: rgba(231, 76, 60, 0.3); }
 
         .profile-token-list::-webkit-scrollbar,
-        .profile-dialog-content::-webkit-scrollbar {
-          width: 5px;
-        }
+        .profile-dialog-content::-webkit-scrollbar { width: 5px; }
         .profile-token-list::-webkit-scrollbar-thumb,
         .profile-dialog-content::-webkit-scrollbar-thumb {
           background: #232a36;
           border-radius: 3px;
         }
 
-        /* Mobile dialog */
         @media (max-width: 600px) {
           .profile-dialog {
             position: fixed;
