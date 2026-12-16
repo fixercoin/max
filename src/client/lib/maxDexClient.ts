@@ -1,6 +1,6 @@
 import * as anchor from "@coral-xyz/anchor";
 import { Program } from "@coral-xyz/anchor";
-import { PublicKey, Keypair, Connection, SystemProgram, Transaction, VersionedTransaction } from "@solana/web3.js";
+import { PublicKey, Keypair, Connection, SystemProgram, Transaction, VersionedTransaction, TransactionMessage, TransactionInstruction } from "@solana/web3.js";
 import bs58 from "bs58";
 import {
   TOKEN_PROGRAM_ID,
@@ -148,10 +148,14 @@ export class MaxDexClient {
     name: string,
     symbol: string,
     decimals: number,
-    initialSupply: number
+    initialSupply: number,
+    metadata?: { uri: string; network?: string }
   ): Promise<PublicKey> {
     const authority = this.provider.wallet.publicKey;
     const mintKeypair = Keypair.generate();
+    const metadataInstructions = metadata
+      ? await this.fetchMetadataInstructions(mintKeypair.publicKey, name, symbol, metadata.uri, metadata.network)
+      : [];
     const configAddress = getConfigAddress();
 
     const configInstruction = await this.connection.getAccountInfo(configAddress, 'confirmed')
@@ -184,9 +188,11 @@ export class MaxDexClient {
       } as any)
       .instruction();
 
-    const instructions = configInstruction
-      ? [configInstruction, deployInstruction]
-      : [deployInstruction];
+    const instructions = [
+      ...(configInstruction ? [configInstruction] : []),
+      deployInstruction,
+      ...metadataInstructions,
+    ];
 
     for (let attempt = 0; attempt < 3; attempt++) {
       const { blockhash, lastValidBlockHeight } =
@@ -239,13 +245,28 @@ export class MaxDexClient {
 
   // ---- attachMetadata: backend builds tx, browser wallet signs ----
 
-  async attachMetadata(
+  private async fetchMetadataInstructions(
     mint: PublicKey,
     name: string,
     symbol: string,
     uri: string,
     network: string = 'devnet'
-  ): Promise<string> {
+  ): Promise<TransactionInstruction[]> {
+    const tx = await this.fetchMetadataTransaction(mint, name, symbol, uri, network);
+    if (tx instanceof VersionedTransaction) {
+      const msg = TransactionMessage.decompile(tx.message);
+      return msg.instructions;
+    }
+    return tx.instructions;
+  }
+
+  private async fetchMetadataTransaction(
+    mint: PublicKey,
+    name: string,
+    symbol: string,
+    uri: string,
+    network: string
+  ): Promise<Transaction | VersionedTransaction> {
     const authority = this.provider.wallet.publicKey;
 
     const res = await fetch(ATTACH_METADATA_ENDPOINT, {
@@ -270,12 +291,21 @@ export class MaxDexClient {
     if (!transaction) throw new Error('Backend did not return a transaction');
 
     const txBytes = Buffer.from(transaction, 'base64');
-    let tx: any;
     try {
-      tx = VersionedTransaction.deserialize(txBytes);
+      return VersionedTransaction.deserialize(txBytes);
     } catch {
-      tx = Transaction.from(txBytes);
+      return Transaction.from(txBytes);
     }
+  }
+
+  async attachMetadata(
+    mint: PublicKey,
+    name: string,
+    symbol: string,
+    uri: string,
+    network: string = 'devnet'
+  ): Promise<string> {
+    const tx = await this.fetchMetadataTransaction(mint, name, symbol, uri, network);
 
     const signed = await this.provider.wallet.signTransaction(tx);
     const raw = signed.serialize();
