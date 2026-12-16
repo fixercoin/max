@@ -1,15 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import Header from './client/components/Header';
 import DeployTokenPage from './client/lib/pages/DeployTokenPage';
-import SwapRouterPage from './client/lib/pages/SwapRouterPage';
-import MyTokensPage from './client/lib/pages/MyTokensPage';
 import TokenDetailsPage from './client/lib/pages/TokenDetailsPage';
 import { AppContext, AppContextType } from './client/context/AppContext';
 import { MaxDexClient } from './client/lib/maxDexClient';
 import { Connection } from '@solana/web3.js';
-import Callback from './client/lib/pages/Callback';
 
-export type PageType = 'deploy' | 'swap' | 'tokens';
+export type PageType = 'deploy' | 'tokens';
 
 const DEVNET_RPC = 'https://devnet.helius-rpc.com/?api-key=5b23be01-d173-442f-b05a-f923a192e8b2';
 
@@ -64,10 +61,6 @@ const App: React.FC = () => {
     }
   }, [pools]);
 
-  if (window.location.pathname === '/callback') {
-    return <Callback />;
-  }
-
   const contextValue: AppContextType = {
     wallet,
     setWallet,
@@ -87,16 +80,15 @@ const App: React.FC = () => {
     switch (currentPage) {
       case 'deploy':
         return <DeployTokenPage />;
-      case 'swap':
-        return <SwapRouterPage />;
       case 'tokens':
         return (
           <div className="page-layout">
-            <div className="page-left">
-              <MyTokensPage />
-            </div>
             <div className="page-right">
-              {selectedTokenForDetails ? <TokenDetailsPage /> : <div className="empty-detail">Select a token to view details</div>}
+              {selectedTokenForDetails ? (
+                <TokenDetailsPage />
+              ) : (
+                <div className="empty-detail">Select a token to view details</div>
+              )}
             </div>
           </div>
         );
