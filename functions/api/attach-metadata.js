@@ -50,7 +50,7 @@ export async function onRequestPost({ request }) {
     }).buildAndSign(umi);
 
     const serialized = umi.transactions.serialize(tx);
-    const base64 = Buffer.from(serialized).toString("base64");
+    const base64 = btoa(String.fromCharCode(...serialized));
 
     return json({ transaction: base64 });
   } catch (e) {
