@@ -7,6 +7,7 @@ import MyTokensPage from './client/lib/pages/MyTokensPage';
 import TokenDetailsPage from './client/lib/pages/TokenDetailsPage';
 import { AppContext, AppContextType } from './client/context/AppContext';
 import { MaxDexClient } from './client/lib/maxDexClient';
+import { Connection } from '@solana/web3.js';
 import Callback from './client/lib/pages/Callback';
 
 export type PageType = 'deploy' | 'pools' | 'swap' | 'tokens';
@@ -39,6 +40,15 @@ const App: React.FC = () => {
       }
     }
   }, []);
+
+  useEffect(() => {
+    if (!wallet) {
+      setDexClient(null);
+      return;
+    }
+
+    setDexClient(new MaxDexClient(new Connection('https://api.devnet.solana.com'), wallet));
+  }, [wallet]);
 
   // Save to localStorage when data changes
   useEffect(() => {

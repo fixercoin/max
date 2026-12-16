@@ -21,12 +21,11 @@ const LiquidityPoolsPage: React.FC = () => {
     if (!dexClient || pools.length === 0) return;
 
     try {
-      // Filter to only mainnet pools
-      const mainnetPools = pools.filter(p => p.network === 'mainnet-beta' || !p.network);
-      if (mainnetPools.length === 0) return;
+      const devnetPools = pools.filter(p => p.network === 'devnet' || !p.network);
+      if (devnetPools.length === 0) return;
 
       const updatedPools = [];
-      for (const pool of mainnetPools) {
+      for (const pool of devnetPools) {
         try {
           const poolPubkey = new PublicKey(pool.poolAddress);
           const poolData = await dexClient.fetchPoolReserves(poolPubkey);
@@ -75,7 +74,7 @@ const LiquidityPoolsPage: React.FC = () => {
       return;
     }
 
-    if (feeBps < 0 || feeBps > 10000) {
+    if (!Number.isInteger(feeBps) || feeBps < 0 || feeBps > 10000) {
       setPoolStatus('ERROR: FEE MUST BE BETWEEN 0 AND 10000 BASIS POINTS');
       return;
     }
@@ -127,7 +126,7 @@ const LiquidityPoolsPage: React.FC = () => {
           reserveA: 0,
           reserveB: 0,
           totalLp: 0,
-          network: 'mainnet-beta',
+          network: 'devnet',
         },
       ];
       setPools(newPools);
@@ -146,9 +145,8 @@ const LiquidityPoolsPage: React.FC = () => {
         loadPoolsFromChain();
       }, 2000);
     } catch (e: any) {
-      const errorMsg = e.message || 'Unknown error';
-      const cleanError = errorMsg.replace(/Error: /g, '').substring(0, 150);
-      setPoolStatus(`ERROR: ${cleanError}`);
+      const errorMsg = e?.logs?.length ? `${e.message || 'Pool creation failed'}\n${e.logs.join('\n')}` : e?.message || 'Unknown error';
+      setPoolStatus(`ERROR: ${errorMsg}`);
       console.error('Pool creation error:', e);
     }
   };
@@ -353,7 +351,7 @@ const LiquidityPoolsPage: React.FC = () => {
             type="text"
             value={tokenBMint}
             onChange={(e) => setTokenBMint(e.target.value)}
-            placeholder="USDC OR SOL MINT ADDRESS"
+            placeholder="DEVNET TOKEN MINT ADDRESS"
           />
         </div>
 
@@ -362,7 +360,7 @@ const LiquidityPoolsPage: React.FC = () => {
           <input 
             type="number" 
             value={feeBps} 
-            onChange={(e) => setFeeBps(parseInt(e.target.value))}
+            onChange={(e) => setFeeBps(e.target.value === '' ? Number.NaN : parseInt(e.target.value, 10))}
             min="0"
             max="500"
           />
@@ -382,10 +380,10 @@ const LiquidityPoolsPage: React.FC = () => {
         <div className="section-title" style={{ marginTop: '24px' }}>ALL POOLS</div>
         
         <div className="all-pools-list">
-          {pools.filter(p => p.network === 'mainnet-beta' || !p.network).length === 0 ? (
+          {pools.filter(p => p.network === 'devnet' || !p.network).length === 0 ? (
             <div className="empty-message">NO LIQUIDITY POOLS YET</div>
           ) : (
-            pools.filter(p => p.network === 'mainnet-beta' || !p.network).map((p, idx) => (
+            pools.filter(p => p.network === 'devnet' || !p.network).map((p, idx) => (
               <div
                 key={idx}
                 className={`pool-item ${selectedPool?.poolAddress === p.poolAddress ? 'active' : ''}`}

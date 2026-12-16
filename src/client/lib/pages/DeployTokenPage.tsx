@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { MaxDexClient } from '../maxDexClient';
-import { Connection } from '@solana/web3.js';
+import { Connection, PublicKey } from '@solana/web3.js';
 
 const SOLANA_RPC_ENDPOINTS = { devnet: 'https://api.devnet.solana.com' } as const;
 const IPFS_UPLOAD_ENDPOINT = '/api/upload-ipfs';
@@ -140,7 +140,7 @@ const DeployTokenPage: React.FC = () => {
         },
       };
       if (bannerUri) metadataJson.banner = ipfsToGateway(bannerUri);
-      const metadataUri = await uploadJsonToIPFS(metadataJson);
+      const metadataUri = ipfsToGateway(await uploadJsonToIPFS(metadataJson));
 
       // 3. Deploy SPL mint
       setStatus('PREPARING TOKEN DEPLOYMENT...');
@@ -161,12 +161,12 @@ const DeployTokenPage: React.FC = () => {
       // 4. Attach Metaplex metadata (backend builds tx, wallet signs)
       setStatus('ATTACHING METADATA...');
       let metadataSig = '';
+      let metadataError = '';
       try {
         metadataSig = await client.attachMetadata(mintAddress, tokenName, tokenSymbol, metadataUri, selectedNetwork);
       } catch (metaErr: any) {
+        metadataError = metaErr?.message || String(metaErr);
         console.warn('Metadata attach failed:', metaErr);
-        setStatus(`MINT DEPLOYED BUT METADATA FAILED: ${metaErr?.message || metaErr}`);
-        // Still record the token so user can retry metadata later
       }
 
       const explorerUrl = `https://explorer.solana.com/address/${mintStr}?cluster=${selectedNetwork}`;
@@ -193,7 +193,7 @@ const DeployTokenPage: React.FC = () => {
         `MINT: ${mintStr}\n` +
         `TOKEN INFO: ${tokenInfoStr}\n` +
         `METADATA URI: ${metadataUri}\n` +
-        `METADATA TX: ${metadataSig || 'FAILED'}\n` +
+        `METADATA TX: ${metadataSig || `FAILED - ${metadataError}` }\n` +
         `SUPPLY: ${tokenSupply.toLocaleString()} ${tokenSymbol}\n` +
         `NETWORK: ${selectedNetwork.toUpperCase()}\n` +
         `VIEW TOKEN ON EXPLORER: ${explorerUrl}`
@@ -207,6 +207,36 @@ const DeployTokenPage: React.FC = () => {
     } catch (e: any) {
       setStatus(`DEPLOYMENT ERROR: ${e?.message || e}`);
       console.error('DEPLOYMENT ERROR:', e);
+    } finally {
+      setIsDeploying(false);
+    }
+  };
+
+  const handleRetryMetadata = async (token: any) => {
+    if (!wallet || isDeploying) return;
+
+    setIsDeploying(true);
+    setStatus(`ATTACHING METADATA TO ${token.mint}...`);
+    try {
+      const rpcEndpoint = SOLANA_RPC_ENDPOINTS[token.network as keyof typeof SOLANA_RPC_ENDPOINTS];
+      let client = dexClient;
+      if (!client || client.connection.rpcEndpoint !== rpcEndpoint) {
+        client = new MaxDexClient(new Connection(rpcEndpoint), wallet);
+        setDexClient(client);
+      }
+
+      const metadataUri = ipfsToGateway(token.metadataUri);
+      const metadataSignature = await client.attachMetadata(
+        new PublicKey(token.mint), token.name, token.symbol, metadataUri, token.network
+      );
+      const updatedTokens = deployedTokens.map((item) => item.mint === token.mint
+        ? { ...item, metadataUri, metadataSignature }
+        : item);
+      setDeployedTokens(updatedTokens);
+      localStorage.setItem('MAX_deployed', JSON.stringify(updatedTokens));
+      setStatus(`METADATA ATTACHED SUCCESSFULLY\nMINT: ${token.mint}\nMETADATA TX: ${metadataSignature}`);
+    } catch (error: any) {
+      setStatus(`METADATA ATTACH FAILED: ${error?.message || error}`);
     } finally {
       setIsDeploying(false);
     }
@@ -348,6 +378,21 @@ const DeployTokenPage: React.FC = () => {
                   {isDeploying ? 'DEPLOYING...' : 'DEPLOY TOKEN ON MAX DEX'}
                 </button>
               </div>
+
+              {deployedTokens.some((token) => !token.metadataSignature && token.metadataUri) && (
+                <div className="action-buttons-section">
+                  {deployedTokens.filter((token) => !token.metadataSignature && token.metadataUri).map((token) => (
+                    <button
+                      key={token.mint}
+                      className="action-btn deploy-btn"
+                      onClick={() => handleRetryMetadata(token)}
+                      disabled={isDeploying || !wallet}
+                    >
+                      {isDeploying ? 'ATTACHING METADATA...' : `RETRY METADATA FOR ${token.symbol || token.mint.slice(0, 6)}`}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               <div className="status-card">
                 <div className="status-header"><div className="status-title">DEPLOYMENT STATUS</div></div>
