@@ -142,20 +142,16 @@ export class MaxDexClient {
     throw new Error('Address is not owned by an SPL token program');
   }
 
-  // ---- deployToken: SPL mint + Metaplex metadata in one transaction ----
+  // ---- deployToken: SPL mint only. Metadata attached separately via attachMetadata() ----
 
   async deployToken(
     name: string,
     symbol: string,
     decimals: number,
-    initialSupply: number,
-    metadata?: { uri: string; network?: string }
+    initialSupply: number
   ): Promise<PublicKey> {
     const authority = this.provider.wallet.publicKey;
     const mintKeypair = Keypair.generate();
-    const metadataInstructions = metadata
-      ? await this.fetchMetadataInstructions(mintKeypair.publicKey, name, symbol, metadata.uri, metadata.network)
-      : [];
     const configAddress = getConfigAddress();
 
     const configInstruction = await this.connection.getAccountInfo(configAddress, 'confirmed')
@@ -188,11 +184,9 @@ export class MaxDexClient {
       } as any)
       .instruction();
 
-    const instructions = [
-      ...(configInstruction ? [configInstruction] : []),
-      deployInstruction,
-      ...metadataInstructions,
-    ];
+    const instructions = configInstruction
+      ? [configInstruction, deployInstruction]
+      : [deployInstruction];
 
     const MAX_ATTEMPTS = 5;
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
@@ -245,30 +239,7 @@ export class MaxDexClient {
     throw new Error('Token deployment failed: blockhash kept expiring during signing');
   }
 
-  // ---- attachMetadata: standalone (for retrying metadata on an existing mint) ----
-
-  private async fetchMetadataInstructions(
-    mint: PublicKey,
-    name: string,
-    symbol: string,
-    uri: string,
-    network: string = 'devnet'
-  ): Promise<TransactionInstruction[]> {
-    const tx = await this.fetchMetadataTransaction(mint, name, symbol, uri, network);
-    if (tx instanceof VersionedTransaction) {
-      const msg = TransactionMessage.decompile(tx.message);
-      return msg.instructions.map((ix) => ({
-        programId: ix.programId,
-        keys: ix.keys,
-        data: ix.data,
-      })) as TransactionInstruction[];
-    }
-    return tx.instructions.map((ix) => ({
-      programId: ix.programId,
-      keys: ix.keys,
-      data: ix.data,
-    })) as TransactionInstruction[];
-  }
+  // ---- attachMetadata: backend builds tx, browser wallet signs ----
 
   private async fetchMetadataTransaction(
     mint: PublicKey,
