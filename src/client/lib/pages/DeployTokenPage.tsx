@@ -41,7 +41,6 @@ const DeployTokenPage: React.FC = () => {
   const [tokenBanner, setTokenBanner] = useState<string | null>(null);
   const [tokenBannerFile, setTokenBannerFile] = useState<File | null>(null);
 
-  // Initial liquidity inputs
   const [initialTokenLiquidity, setInitialTokenLiquidity] = useState('1000000');
   const [initialSolLiquidity, setInitialSolLiquidity] = useState('1');
 
@@ -133,7 +132,6 @@ const DeployTokenPage: React.FC = () => {
     if (!wallet) { alert('CONNECT WALLET FIRST'); return; }
     if (isDeploying) return;
 
-    // Validate initial liquidity amounts
     const initTokenAmt = parseFloat(initialTokenLiquidity);
     const initSolAmt = parseFloat(initialSolLiquidity);
     if (isNaN(initTokenAmt) || initTokenAmt <= 0) {
@@ -190,78 +188,58 @@ const DeployTokenPage: React.FC = () => {
       const mintStr = mintAddress.toString();
       const tokenInfoStr = client.getTokenInfoAddress(mintAddress).toString();
 
-      // 5. Attach Metaplex metadata
+      // 5. Attach Metaplex metadata — BLOCKING. If this fails, deploy stops.
       setStatus('ATTACHING METADATA...');
-      let metadataSig = '';
-      let metadataFailed = false;
-      try {
-        metadataSig = await client.attachMetadata(
-          mintAddress,
-          tokenName,
-          tokenSymbol,
-          metadataUri,
-          selectedNetwork
-        );
-      } catch (metaErr: any) {
-        metadataFailed = true;
-        console.warn('Metadata attach failed:', metaErr);
-        setStatus(`MINT DEPLOYED BUT METADATA FAILED: ${metaErr?.message || metaErr}`);
-      }
+      const metadataSig = await client.attachMetadata(
+        mintAddress,
+        tokenName,
+        tokenSymbol,
+        metadataUri,
+        selectedNetwork
+      );
 
-      // 6. Create pool with initial liquidity (token + wSOL)
+      // 6. Create pool with initial liquidity — after metadata confirmed
       setStatus('CREATING POOL WITH INITIAL LIQUIDITY...');
-      let poolAddress = '';
-      let poolSig = '';
-      let poolFailed = false;
-      try {
-        const rawTokenLiquidity = Math.floor(initTokenAmt * Math.pow(10, tokenDecimals));
-        const rawSolLiquidity = Math.floor(initSolAmt * 1e9);
+      const rawTokenLiquidity = Math.floor(initTokenAmt * Math.pow(10, tokenDecimals));
+      const rawSolLiquidity = Math.floor(initSolAmt * 1e9);
 
-        const { pool, signature } = await client.createPoolWithLiquidity(
-          mintAddress,
-          WSOL_MINT,
-          DEFAULT_POOL_FEE_BPS,
-          rawTokenLiquidity,
-          rawSolLiquidity,
-          0
-        );
-        poolAddress = pool.toString();
-        poolSig = signature;
+      const { pool, signature: poolSig } = await client.createPoolWithLiquidity(
+        mintAddress,
+        WSOL_MINT,
+        DEFAULT_POOL_FEE_BPS,
+        rawTokenLiquidity,
+        rawSolLiquidity,
+        0
+      );
+      const poolAddress = pool.toString();
 
-        // Record pool in context
-        const newPool = {
-          tokenA: mintStr,
-          tokenB: WSOL_MINT.toBase58(),
-          symbolA: tokenSymbol,
-          symbolB: 'SOL',
-          fee: DEFAULT_POOL_FEE_BPS,
-          poolAddress,
-          reserveA: rawTokenLiquidity,
-          reserveB: rawSolLiquidity,
-          totalLp: 0,
-          network: selectedNetwork,
-        };
-        const newPools = [...(pools || []), newPool];
-        setPools(newPools);
-        localStorage.setItem('MAX_pools', JSON.stringify(newPools));
-      } catch (poolErr: any) {
-        poolFailed = true;
-        console.warn('Pool creation failed:', poolErr);
-        setStatus(`TOKEN DEPLOYED BUT POOL FAILED: ${poolErr?.message || poolErr}`);
-      }
+      // 7. Record pool in context
+      const newPool = {
+        tokenA: mintStr,
+        tokenB: WSOL_MINT.toBase58(),
+        symbolA: tokenSymbol,
+        symbolB: 'SOL',
+        fee: DEFAULT_POOL_FEE_BPS,
+        poolAddress,
+        reserveA: rawTokenLiquidity,
+        reserveB: rawSolLiquidity,
+        totalLp: 0,
+        network: selectedNetwork,
+      };
+      const newPools = [...(pools || []), newPool];
+      setPools(newPools);
+      localStorage.setItem('MAX_pools', JSON.stringify(newPools));
 
-      // 7. Record deployed token
+      // 8. Record deployed token
       const explorerUrl = `https://explorer.solana.com/address/${mintStr}?cluster=${selectedNetwork}`;
-      const poolExplorerUrl = poolAddress
-        ? `https://explorer.solana.com/address/${poolAddress}?cluster=${selectedNetwork}`
-        : '';
+      const poolExplorerUrl = `https://explorer.solana.com/address/${poolAddress}?cluster=${selectedNetwork}`;
 
       const newTokens = [...deployedTokens, {
         mint: mintStr, name: tokenName, symbol: tokenSymbol, decimals: tokenDecimals,
         totalSupply: tokenSupply, circulatingSupply: initialSupply.toString(),
         metadataAddress: tokenInfoStr, metadataUri,
-        metadataSignature: metadataSig || null,
-        poolAddress: poolAddress || null,
+        metadataSignature: metadataSig,
+        poolAddress,
         network: selectedNetwork, standard: selectedTokenStandard,
         logo: logoUri ? ipfsToGateway(logoUri) : null,
       }];
@@ -279,18 +257,18 @@ const DeployTokenPage: React.FC = () => {
       setLastDeployment(deployment);
 
       setStatus(
-        `TOKEN DEPLOYED VIA MAX DEX\n` +
+        `✓ TOKEN DEPLOYED SUCCESSFULLY\n\n` +
         `MINT: ${mintStr}\n` +
         `TOKEN INFO: ${tokenInfoStr}\n` +
         `METADATA URI: ${metadataUri}\n` +
-        `METADATA TX: ${metadataSig || 'FAILED'}\n` +
-        `POOL: ${poolAddress || 'FAILED'}\n` +
-        `POOL TX: ${poolSig || 'FAILED'}\n` +
+        `METADATA TX: ${metadataSig}\n` +
+        `POOL: ${poolAddress}\n` +
+        `POOL TX: ${poolSig}\n` +
         `INITIAL LIQUIDITY: ${initTokenAmt.toLocaleString()} ${tokenSymbol} + ${initSolAmt} SOL\n` +
         `SUPPLY: ${tokenSupply.toLocaleString()} ${tokenSymbol}\n` +
         `NETWORK: ${selectedNetwork.toUpperCase()}\n` +
-        `VIEW TOKEN: ${explorerUrl}` +
-        (poolExplorerUrl ? `\nVIEW POOL: ${poolExplorerUrl}` : '')
+        `VIEW TOKEN: ${explorerUrl}\n` +
+        `VIEW POOL: ${poolExplorerUrl}`
       );
 
       // Reset form
@@ -481,13 +459,7 @@ const DeployTokenPage: React.FC = () => {
               {lastDeployment && (
                 <div className="success-card">
                   <div className="success-header">
-                    {lastDeployment.metadataSignature && lastDeployment.poolSignature
-                      ? '✓ TOKEN + METADATA + POOL DEPLOYED SUCCESSFULLY'
-                      : lastDeployment.metadataSignature
-                        ? '⚠ TOKEN + METADATA DEPLOYED (POOL FAILED)'
-                        : lastDeployment.poolSignature
-                          ? '⚠ TOKEN + POOL DEPLOYED (METADATA FAILED)'
-                          : '⚠ TOKEN DEPLOYED (METADATA + POOL FAILED)'}
+                    ✓ TOKEN + METADATA + POOL DEPLOYED SUCCESSFULLY
                   </div>
                   <div className="success-body">
                     <div className="info-row"><span className="info-label">NAME</span><span className="info-value">{lastDeployment.name}</span></div>
@@ -497,13 +469,11 @@ const DeployTokenPage: React.FC = () => {
                     <div className="info-row"><span className="info-label">NETWORK</span><span className="info-value">{lastDeployment.network.toUpperCase()}</span></div>
                     <div className="info-row"><span className="info-label">MINT ADDRESS</span><span className="info-value mono">{lastDeployment.mint}</span></div>
                     <div className="info-row"><span className="info-label">METADATA URI</span><span className="info-value mono">{lastDeployment.metadataUri}</span></div>
-                    <div className="info-row"><span className="info-label">METADATA TX</span><span className="info-value mono">{lastDeployment.metadataSignature || 'FAILED'}</span></div>
-                    <div className="info-row"><span className="info-label">POOL ADDRESS</span><span className="info-value mono">{lastDeployment.poolAddress || 'FAILED'}</span></div>
-                    <div className="info-row"><span className="info-label">POOL TX</span><span className="info-value mono">{lastDeployment.poolSignature || 'FAILED'}</span></div>
+                    <div className="info-row"><span className="info-label">METADATA TX</span><span className="info-value mono">{lastDeployment.metadataSignature}</span></div>
+                    <div className="info-row"><span className="info-label">POOL ADDRESS</span><span className="info-value mono">{lastDeployment.poolAddress}</span></div>
+                    <div className="info-row"><span className="info-label">POOL TX</span><span className="info-value mono">{lastDeployment.poolSignature}</span></div>
                     <a className="explorer-link" href={lastDeployment.explorerUrl} target="_blank" rel="noreferrer">VIEW TOKEN ON SOLANA EXPLORER →</a>
-                    {lastDeployment.poolExplorerUrl && (
-                      <a className="explorer-link" href={lastDeployment.poolExplorerUrl} target="_blank" rel="noreferrer">VIEW POOL ON SOLANA EXPLORER →</a>
-                    )}
+                    <a className="explorer-link" href={lastDeployment.poolExplorerUrl} target="_blank" rel="noreferrer">VIEW POOL ON SOLANA EXPLORER →</a>
                   </div>
                 </div>
               )}
