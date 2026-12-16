@@ -318,7 +318,6 @@ const TokenInfo: React.FC = () => {
     }
   };
 
-  // Token click — select in place (no navigation)
   const handleTokenSelect = (mint: string) => {
     setSelectedTokenForDetails(mint);
   };
@@ -413,7 +412,7 @@ const TokenInfo: React.FC = () => {
 
       {/* DESKTOP: full 3-column layout */}
       <div className="desktop-layout">
-        {/* NEW DESKTOP TOKEN HEADER */}
+        {/* DESKTOP TOKEN HEADER — all text 14px */}
         <div className="token-info-header">
           <div className="header-row">
             {/* LEFT */}
@@ -577,19 +576,20 @@ const TokenInfo: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="amount-input-row">
+                {/* flat input — no card wrapper */}
+                <div className="amount-input-line">
                   <input
                     type="number"
-                    className="amount-input"
+                    className="amount-input-flat"
                     placeholder={swapDirection === 'buy' ? 'Enter SOL amount' : `Enter ${selectedToken?.symbol} amount`}
                     value={swapAmount}
                     onChange={(e) => setSwapAmount(e.target.value)}
                     min="0"
                     step="any"
                   />
-                  <div className="input-currency">
+                  <span className="input-currency-inline">
                     {swapDirection === 'buy' ? 'SOL' : selectedToken?.symbol || ''}
-                  </div>
+                  </span>
                 </div>
 
                 {wallet && (
@@ -714,7 +714,7 @@ const TokenInfo: React.FC = () => {
         .mobile-header { display: none; }
         .desktop-layout { display: flex; flex-direction: column; width: 100%; }
 
-        /* ---- NEW DESKTOP TOKEN HEADER ---- */
+        /* ---- DESKTOP TOKEN HEADER — all 14px ---- */
         .token-info-header {
           padding: 16px 20px;
           background: rgba(12, 17, 26, 0.95);
@@ -740,8 +740,8 @@ const TokenInfo: React.FC = () => {
           flex-shrink: 0;
         }
         .header-logo, .header-logo-placeholder {
-          width: 48px;
-          height: 48px;
+          width: 44px;
+          height: 44px;
           border-radius: 50%;
           object-fit: cover;
           flex-shrink: 0;
@@ -753,7 +753,7 @@ const TokenInfo: React.FC = () => {
           justify-content: center;
           color: white;
           font-weight: 700;
-          font-size: 16px;
+          font-size: 14px;
         }
         .header-token-text {
           display: flex;
@@ -762,13 +762,13 @@ const TokenInfo: React.FC = () => {
           min-width: 0;
         }
         .header-token-symbol {
-          font-size: 18px;
+          font-size: 14px;
           font-weight: 800;
           color: #e6edf5;
           letter-spacing: 1px;
         }
         .header-token-name {
-          font-size: 11px;
+          font-size: 14px;
           color: #8e9bae;
           overflow: hidden;
           text-overflow: ellipsis;
@@ -787,13 +787,13 @@ const TokenInfo: React.FC = () => {
           gap: 10px;
         }
         .header-price {
-          font-size: 22px;
+          font-size: 14px;
           font-weight: 800;
           color: #6fcf97;
           font-variant-numeric: tabular-nums;
         }
         .header-change {
-          font-size: 12px;
+          font-size: 14px;
           font-weight: 700;
           letter-spacing: 0.5px;
         }
@@ -807,7 +807,7 @@ const TokenInfo: React.FC = () => {
         }
         .contract-address {
           font-family: 'Courier New', monospace;
-          font-size: 11px;
+          font-size: 14px;
           color: #8e9bae;
           letter-spacing: 0.5px;
         }
@@ -817,7 +817,7 @@ const TokenInfo: React.FC = () => {
           border: 1px solid #6c9bd2;
           border-radius: 4px;
           color: #6c9bd2;
-          font-size: 9px;
+          font-size: 14px;
           font-weight: 700;
           cursor: pointer;
           letter-spacing: 0.5px;
@@ -843,13 +843,13 @@ const TokenInfo: React.FC = () => {
           justify-content: flex-end;
         }
         .high-low-label {
-          font-size: 10px;
+          font-size: 14px;
           font-weight: 700;
           color: #8e9bae;
           letter-spacing: 1px;
         }
         .high-low-value {
-          font-size: 13px;
+          font-size: 14px;
           font-weight: 700;
           color: #e6edf5;
           font-variant-numeric: tabular-nums;
@@ -900,13 +900,36 @@ const TokenInfo: React.FC = () => {
 
         .amount-label-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
         .amount-label { font-size: 11px; font-weight: 700; color: #8e9bae; letter-spacing: 1px; }
-        .amount-input-row { display: flex; align-items: center; gap: 8px; background: #0a0e15; border: 1px solid #232a36; border-radius: 6px; padding: 0 10px; }
-        .amount-input-row:focus-within { border-color: #6c9bd2; box-shadow: 0 0 0 2px rgba(108, 155, 210, 0.1); }
-        .amount-input { flex: 1; border: none; background: transparent; color: #e6edf5; font-size: 13px; padding: 10px 0; }
-        .amount-input:focus { outline: none; }
-        .input-currency { font-size: 11px; font-weight: 700; color: #6c9bd2; letter-spacing: 1px; flex-shrink: 0; }
 
-        .balance-under-input { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: -4px; }
+        /* FLAT amount input — no card wrapper */
+        .amount-input-line {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 2px 0;
+          border-bottom: 1px solid #232a36;
+        }
+        .amount-input-flat {
+          flex: 1;
+          border: none;
+          background: transparent;
+          color: #e6edf5;
+          font-size: 14px;
+          font-weight: 600;
+          padding: 8px 0;
+          font-variant-numeric: tabular-nums;
+        }
+        .amount-input-flat:focus { outline: none; }
+        .amount-input-flat::placeholder { color: #5a6e8a; font-weight: 400; }
+        .input-currency-inline {
+          font-size: 11px;
+          font-weight: 700;
+          color: #6c9bd2;
+          letter-spacing: 1px;
+          flex-shrink: 0;
+        }
+
+        .balance-under-input { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
         .balance-text { font-size: 11px; color: #8e9bae; font-variant-numeric: tabular-nums; }
         .max-btn { padding: 3px 8px; background: rgba(108, 155, 210, 0.15); border: 1px solid #6c9bd2; border-radius: 4px; color: #6c9bd2; font-size: 10px; font-weight: 700; cursor: pointer; letter-spacing: 0.5px; }
         .max-btn:hover:not(:disabled) { background: rgba(108, 155, 210, 0.3); }
