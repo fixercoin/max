@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import Header from './client/components/Header';
 import DeployTokenPage from './client/lib/pages/DeployTokenPage';
-import LiquidityPoolsPage from './client/lib/pages/LiquidityPoolsPage';
 import SwapRouterPage from './client/lib/pages/SwapRouterPage';
 import MyTokensPage from './client/lib/pages/MyTokensPage';
 import TokenDetailsPage from './client/lib/pages/TokenDetailsPage';
@@ -10,7 +9,9 @@ import { MaxDexClient } from './client/lib/maxDexClient';
 import { Connection } from '@solana/web3.js';
 import Callback from './client/lib/pages/Callback';
 
-export type PageType = 'deploy' | 'pools' | 'swap' | 'tokens';
+export type PageType = 'deploy' | 'swap' | 'tokens';
+
+const DEVNET_RPC = 'https://devnet.helius-rpc.com/?api-key=5b23be01-d173-442f-b05a-f923a192e8b2';
 
 const App: React.FC = () => {
   const [currentPage, setCurrentPage] = useState<PageType>('deploy');
@@ -30,7 +31,7 @@ const App: React.FC = () => {
         console.error('Failed to parse saved tokens:', e);
       }
     }
-    
+
     const savedPools = localStorage.getItem('MAX_pools');
     if (savedPools) {
       try {
@@ -47,7 +48,7 @@ const App: React.FC = () => {
       return;
     }
 
-    setDexClient(new MaxDexClient(new Connection('https://api.devnet.solana.com'), wallet));
+    setDexClient(new MaxDexClient(new Connection(DEVNET_RPC), wallet));
   }, [wallet]);
 
   // Save to localStorage when data changes
@@ -85,38 +86,9 @@ const App: React.FC = () => {
   const renderPageLayout = () => {
     switch (currentPage) {
       case 'deploy':
-        return (
-          <div className="page-layout">
-            <div className="page-left">
-              <DeployTokenPage />
-            </div>
-            <div className="page-right">
-              <div className="empty-detail">Deploy information will appear here</div>
-            </div>
-          </div>
-        );
-      case 'pools':
-        return (
-          <div className="page-layout">
-            <div className="page-left">
-              <LiquidityPoolsPage />
-            </div>
-            <div className="page-right">
-              <div className="empty-detail">Pool details will appear here</div>
-            </div>
-          </div>
-        );
+        return <DeployTokenPage />;
       case 'swap':
-        return (
-          <div className="page-layout">
-            <div className="page-left">
-              <SwapRouterPage />
-            </div>
-            <div className="page-right">
-              <div className="empty-detail">Swap details will appear here</div>
-            </div>
-          </div>
-        );
+        return <SwapRouterPage />;
       case 'tokens':
         return (
           <div className="page-layout">
