@@ -165,7 +165,6 @@ const TokenInfo: React.FC = () => {
 
   const tokenDecimals = selectedToken?.decimals ?? 6;
 
-  // 24h Vol in SOL and USDT from pool reserves (approximation)
   const volSOL = useMemo(() => {
     if (!solPool) return 0;
     const isTokenA = solPool.tokenA === selectedTokenForDetails;
@@ -367,8 +366,9 @@ const TokenInfo: React.FC = () => {
 
   const tokenSymbol = selectedToken?.symbol || '';
   const quoteSymbol = 'USDT';
+  const tradingPair = `${tokenSymbol}${quoteSymbol}`;
 
-  // Marquee content (desktop + mobile)
+  // Marquee items
   const marqueeItems = ranked.map(({ token, price, change24h, source }) => (
     <span key={token.mint} className="marquee-item">
       <span className="marquee-symbol">{token.symbol}</span>
@@ -383,7 +383,7 @@ const TokenInfo: React.FC = () => {
 
   return (
     <div className="token-info-page">
-      {/* MOBILE: token marquee + search + token list */}
+      {/* MOBILE */}
       <div className="mobile-header">
         <div className="mobile-marquee">
           <div className="mobile-marquee-track">
@@ -450,88 +450,74 @@ const TokenInfo: React.FC = () => {
           </div>
         </div>
 
-        {/* DESKTOP TOKEN HEADER — 12px all text */}
+        {/* SINGLE-LINE DESKTOP HEADER — all text 12px white */}
         <div className="token-info-header">
-          <div className="header-top-row">
-            {/* LEFT: logo + symbol + live price + change */}
-            <div className="header-identity-group">
-              {selectedToken?.logo ? (
-                <img src={selectedToken.logo} alt={selectedToken.symbol} className="header-logo" />
-              ) : (
-                <div className="header-logo-placeholder">
-                  {selectedToken?.symbol?.substring(0, 2) || '?'}
-                </div>
-              )}
-              <div className="header-symbol-wrap">
-                <div className="header-symbol">
-                  {tokenSymbol}{quoteSymbol}
-                </div>
-                <div className="header-name">{selectedToken?.name || 'Select token'}</div>
-              </div>
-              <div className="header-price-group">
-                <span className="header-price">{formatPrice(selectedPrice.price)}</span>
-                <span className={`header-change ${selectedPrice.change24h >= 0 ? 'positive' : 'negative'}`}>
-                  {selectedPrice.source === 'pool'
-                    ? 'AMM SPOT'
-                    : selectedPrice.source === 'dexscreener'
-                      ? formatChange(selectedPrice.change24h)
-                      : 'NO PRICE DATA'}
-                </span>
-              </div>
-            </div>
-
-            {/* RIGHT: contract address + copy */}
-            {selectedToken && (
-              <div className="header-contract-group">
-                <span className="contract-label">CONTRACT</span>
-                <span className="contract-address">{shortAddress(selectedToken.mint)}</span>
-                <button
-                  className="contract-copy-btn"
-                  onClick={handleCopyAddress}
-                  title={`Copy full address: ${selectedToken.mint}`}
-                >
-                  {copiedAddress ? 'COPIED' : 'COPY'}
-                </button>
+          <div className="header-single-line">
+            {/* Logo */}
+            {selectedToken?.logo ? (
+              <img src={selectedToken.logo} alt={selectedToken.symbol} className="header-logo" />
+            ) : (
+              <div className="header-logo-placeholder">
+                {selectedToken?.symbol?.substring(0, 2) || '?'}
               </div>
             )}
-          </div>
 
-          {/* 24H STATS STRIP */}
-          <div className="header-stats-row">
-            <div className="stat-block">
-              <div className="stat-label">24h Chg</div>
-              <div className={`stat-value ${change >= 0 ? 'positive' : 'negative'}`}>
-                {formatChange(change)}
-              </div>
-            </div>
-            <div className="stat-block">
-              <div className="stat-label">24h High</div>
-              <div className="stat-value">{formatPrice(high24h)}</div>
-            </div>
-            <div className="stat-block">
-              <div className="stat-label">24h Low</div>
-              <div className="stat-value">{formatPrice(low24h)}</div>
-            </div>
-            <div className="stat-block">
-              <div className="stat-label">24h Vol(SOL)</div>
-              <div className="stat-value">{formatLarge(volSOL)}</div>
-            </div>
-            <div className="stat-block">
-              <div className="stat-label">24h Vol(USDT)</div>
-              <div className="stat-value">{formatLarge(volUSDT)}</div>
-            </div>
-            <div className="stat-block">
-              <div className="stat-label">Networks</div>
-              <div className="stat-value">Solana</div>
-            </div>
-            <div className="stat-block stat-block-tags">
-              <div className="stat-label">Token Tags</div>
-              <div className="stat-tags">
-                <span className="stat-tag">Layer 1</span>
-                <span className="stat-tag">High Performance</span>
-                <span className="stat-tag hot">Hot</span>
-              </div>
-            </div>
+            {/* Symbol/name */}
+            <span className="hdr-symbol">{tradingPair}</span>
+            <span className="hdr-name">{selectedToken?.name || '—'}</span>
+
+            {/* Price + change */}
+            <span className="hdr-price">{formatPrice(selectedPrice.price)}</span>
+            <span className="hdr-change">
+              {selectedPrice.source === 'pool'
+                ? 'AMM SPOT'
+                : selectedPrice.source === 'dexscreener'
+                  ? formatChange(selectedPrice.change24h)
+                  : 'NO PRICE DATA'}
+            </span>
+
+            {/* Contract */}
+            <span className="hdr-label">CONTRACT</span>
+            <span className="hdr-contract">{selectedToken ? shortAddress(selectedToken.mint) : '—'}</span>
+            {selectedToken && (
+              <button
+                className="hdr-copy-btn"
+                onClick={handleCopyAddress}
+                title={`Copy full address: ${selectedToken.mint}`}
+              >
+                {copiedAddress ? 'COPIED' : 'COPY'}
+              </button>
+            )}
+
+            {/* 24h Chg */}
+            <span className="hdr-label">24h Chg</span>
+            <span className="hdr-value">{formatChange(change)}</span>
+
+            {/* 24h High */}
+            <span className="hdr-label">24h High</span>
+            <span className="hdr-value">{formatPrice(high24h)}</span>
+
+            {/* 24h Low */}
+            <span className="hdr-label">24h Low</span>
+            <span className="hdr-value">{formatPrice(low24h)}</span>
+
+            {/* 24h Vol SOL */}
+            <span className="hdr-label">24h Vol(SOL)</span>
+            <span className="hdr-value">{formatLarge(volSOL)}</span>
+
+            {/* 24h Vol USDT */}
+            <span className="hdr-label">24h Vol(USDT)</span>
+            <span className="hdr-value">{formatLarge(volUSDT)}</span>
+
+            {/* Networks */}
+            <span className="hdr-label">Networks</span>
+            <span className="hdr-value">Solana</span>
+
+            {/* Token Tags */}
+            <span className="hdr-label">Token Tags</span>
+            <span className="hdr-tag">Layer 1</span>
+            <span className="hdr-tag">High Performance</span>
+            <span className="hdr-tag hdr-tag-hot">Hot</span>
           </div>
         </div>
 
@@ -593,7 +579,7 @@ const TokenInfo: React.FC = () => {
           <div className="col-center">
             <div className="chart-header">
               <span>CHART</span>
-              {selectedToken && <span className="chart-pair">{tokenSymbol}/USDT</span>}
+              {selectedToken && <span className="chart-pair">{tradingPair}</span>}
             </div>
             <div className="chart-wrapper">
               {selectedTokenForDetails ? (
@@ -765,7 +751,6 @@ const TokenInfo: React.FC = () => {
           </div>
         </div>
       </div>
-
       <style>{`
         .token-info-page { display: flex; flex-direction: column; width: 100%; min-height: 100vh; background: linear-gradient(135deg, #0f1419 0%, #151d28 100%); color: #e6edf5; }
 
