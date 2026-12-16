@@ -751,13 +751,13 @@ const TokenInfo: React.FC = () => {
           </div>
         </div>
       </div>
-      <style>{`
+     <style>{`
         .token-info-page { display: flex; flex-direction: column; width: 100%; min-height: 100vh; background: linear-gradient(135deg, #0f1419 0%, #151d28 100%); color: #e6edf5; }
 
         .mobile-header { display: none; }
         .desktop-layout { display: flex; flex-direction: column; width: 100%; }
 
-        /* ---- TOKEN MARQUEE (desktop top + mobile top) ---- */
+        /* ---- TOKEN MARQUEE ---- */
         .desktop-marquee {
           width: 100%;
           overflow: hidden;
@@ -784,104 +784,98 @@ const TokenInfo: React.FC = () => {
           padding: 0 24px;
           border-right: 1px solid #232a36;
         }
-        .marquee-symbol { color: #6c9bd2; font-weight: 800; }
-        .marquee-price { color: #e6edf5; font-variant-numeric: tabular-nums; }
-        .marquee-change.positive { color: #2ecc71; }
-        .marquee-change.negative { color: #e74c3c; }
+        .marquee-symbol { color: #ffffff; font-weight: 800; }
+        .marquee-price { color: #ffffff; font-variant-numeric: tabular-nums; }
+        .marquee-change { color: #ffffff; }
+        .marquee-change.positive,
+        .marquee-change.negative { color: #ffffff; }
 
-        /* ---- DESKTOP TOKEN HEADER — all 12px ---- */
+        /* ---- SINGLE-LINE DESKTOP HEADER ---- */
         .token-info-header {
-          padding: 14px 20px;
+          padding: 12px 20px;
           background: rgba(12, 17, 26, 0.95);
           border-bottom: 1px solid #232a36;
+        }
+        .header-single-line {
           display: flex;
-          flex-direction: column;
-          gap: 12px;
+          flex-wrap: nowrap;
+          align-items: center;
+          gap: 10px;
+          overflow-x: auto;
+          white-space: nowrap;
+          padding-bottom: 2px;
+        }
+        .header-single-line::-webkit-scrollbar {
+          height: 3px;
+        }
+        .header-single-line::-webkit-scrollbar-thumb {
+          background: #232a36;
+          border-radius: 2px;
         }
 
-        .header-top-row {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          gap: 16px;
-        }
-        .header-identity-group {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          min-width: 0;
-        }
         .header-logo, .header-logo-placeholder {
-          width: 36px;
-          height: 36px;
+          width: 28px;
+          height: 28px;
           border-radius: 50%;
           object-fit: cover;
           flex-shrink: 0;
         }
         .header-logo-placeholder {
-          background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%);
+          background: #ffffff;
+          color: #0f1419;
           display: flex;
           align-items: center;
           justify-content: center;
-          color: white;
           font-weight: 700;
           font-size: 12px;
         }
-        .header-symbol-wrap {
-          display: flex;
-          flex-direction: column;
-          gap: 1px;
-          min-width: 0;
-        }
-        .header-symbol {
-          font-size: 12px;
-          font-weight: 800;
-          color: #e6edf5;
-          letter-spacing: 1px;
-        }
-        .header-name {
-          font-size: 12px;
-          color: #8e9bae;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-        .header-price-group {
-          display: flex;
-          align-items: baseline;
-          gap: 10px;
-          margin-left: 12px;
-        }
-        .header-price {
-          font-size: 12px;
-          font-weight: 800;
-          color: #6fcf97;
-          font-variant-numeric: tabular-nums;
-        }
-        .header-change {
-          font-size: 12px;
-          font-weight: 700;
-        }
-        .header-change.positive { color: #2ecc71; }
-        .header-change.negative { color: #e74c3c; }
 
-        .header-contract-group {
-          display: flex;
-          align-items: center;
-          gap: 8px;
+        .hdr-symbol {
+          font-size: 12px;
+          font-weight: 800;
+          color: #ffffff;
+          letter-spacing: 0.5px;
           flex-shrink: 0;
         }
-        .contract-label {
+        .hdr-name {
+          font-size: 12px;
+          font-weight: 600;
+          color: #ffffff;
+          flex-shrink: 0;
+        }
+        .hdr-price {
+          font-size: 12px;
+          font-weight: 800;
+          color: #ffffff;
+          font-variant-numeric: tabular-nums;
+          flex-shrink: 0;
+        }
+        .hdr-change {
           font-size: 12px;
           font-weight: 700;
-          color: #8e9bae;
-          letter-spacing: 1px;
+          color: #ffffff;
+          flex-shrink: 0;
         }
-        .contract-address {
+        .hdr-label {
+          font-size: 12px;
+          font-weight: 700;
+          color: #ffffff;
+          letter-spacing: 0.5px;
+          flex-shrink: 0;
+          margin-left: 6px;
+        }
+        .hdr-value {
+          font-size: 12px;
+          font-weight: 600;
+          color: #ffffff;
+          font-variant-numeric: tabular-nums;
+          flex-shrink: 0;
+        }
+        .hdr-contract {
           font-family: 'Courier New', monospace;
           font-size: 12px;
-          color: #e6edf5;
-          letter-spacing: 0.5px;
+          color: #ffffff;
+          flex-shrink: 0;
         }
         .contract-copy-btn {
           padding: 3px 8px;
