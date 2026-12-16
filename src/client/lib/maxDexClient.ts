@@ -1,6 +1,6 @@
 import * as anchor from "@coral-xyz/anchor";
 import { Program } from "@coral-xyz/anchor";
-import { PublicKey, Keypair, Connection, SystemProgram, Transaction, VersionedTransaction } from "@solana/web3.js";
+import { PublicKey, Keypair, Connection, SystemProgram, Transaction, VersionedTransaction, TransactionInstruction } from "@solana/web3.js";
 import bs58 from "bs58";
 import {
   TOKEN_PROGRAM_ID,
@@ -145,7 +145,7 @@ export class MaxDexClient {
     throw new Error('Address is not owned by an SPL token program');
   }
 
-  // ---- shared: sign + send a Transaction with finalized blockhash + retry ----
+  // ---- shared: sign + send with finalized blockhash + retry ----
 
   private async signAndSendWithRetry(
     tx: Transaction,
@@ -194,7 +194,7 @@ export class MaxDexClient {
     throw new Error('Transaction failed: blockhash kept expiring during signing');
   }
 
-  // ---- deployToken: SPL mint only ----
+  // ---- deployToken ----
 
   async deployToken(
     name: string,
@@ -379,9 +379,12 @@ export class MaxDexClient {
     };
   }
 
-  // ---- wrap SOL into wSOL ----
+  // ---- wrap SOL ----
 
-  async wrapSol(amountLamports: number): Promise<PublicKey> {
+  private async buildWrapSolInstructions(amountLamports: number): Promise<{
+    instructions: TransactionInstruction[];
+    wSolAta: PublicKey;
+  }> {
     const owner = this.provider.wallet.publicKey;
     const wSolAta = getAssociatedTokenAddressSync(
       NATIVE_MINT,
@@ -391,8 +394,8 @@ export class MaxDexClient {
       ASSOCIATED_TOKEN_PROGRAM_ID
     );
 
+    const instructions: TransactionInstruction[] = [];
     const ataInfo = await this.connection.getAccountInfo(wSolAta);
-    const instructions = [];
 
     if (!ataInfo) {
       instructions.push(
@@ -417,12 +420,104 @@ export class MaxDexClient {
 
     instructions.push(createSyncNativeInstruction(wSolAta));
 
+    return { instructions, wSolAta };
+  }
+
+  async wrapSol(amountLamports: number): Promise<PublicKey> {
+    const { instructions, wSolAta } = await this.buildWrapSolInstructions(amountLamports);
     const tx = new Transaction().add(...instructions);
     await this.signAndSendWithRetry(tx);
     return wSolAta;
   }
 
-  // ---- addLiquidity: wraps SOL automatically if one side is wSOL ----
+  // ---- createPoolWithLiquidity: bundles createPool + wrap SOL + addLiquidity in one tx ----
+
+  async createPoolWithLiquidity(
+    tokenA: PublicKey,
+    tokenB: PublicKey,
+    feeBps: number,
+    amountA: number,
+    amountB: number,
+    minLp: number = 0
+  ): Promise<{ pool: PublicKey; signature: string }> {
+    if (!tokenA || !tokenB) throw new Error('Token addresses are required');
+    if (tokenA.toString() === tokenB.toString()) throw new Error('Cannot create pool with same token for both pairs');
+    if (!Number.isInteger(feeBps) || feeBps < 0 || feeBps > 10000) throw new Error('Fee must be an integer between 0 and 10000 basis points');
+
+    const isSolA = tokenA.equals(WSOL_MINT);
+    const isSolB = tokenB.equals(WSOL_MINT);
+
+    const tokenAValidation = await this.validateTokenExists(tokenA);
+    if (!tokenAValidation.exists) throw new Error(`Token A does not exist: ${tokenAValidation.error}`);
+
+    const tokenBValidation = await this.validateTokenExists(tokenB);
+    if (!tokenBValidation.exists) throw new Error(`Token B does not exist: ${tokenBValidation.error}`);
+
+    const exists = await this.poolExists(tokenA, tokenB);
+    if (exists) throw new Error('Pool for this token pair already exists');
+
+    const [mintA, mintB] = sortMints(tokenA, tokenB);
+    const pool = getPoolAddressFor(mintA, mintB);
+    const tokenProgramA = await this.getTokenProgramId(mintA);
+    const tokenProgramB = await this.getTokenProgramId(mintB);
+
+    const userPublicKey = this.provider.wallet.publicKey;
+
+    // If one side is wSOL, wrap enough SOL first
+    const instructions: TransactionInstruction[] = [];
+    const extraSigners: Keypair[] = [];
+
+    if (isSolA) {
+      const { instructions: wrapIxs } = await this.buildWrapSolInstructions(amountA);
+      instructions.push(...wrapIxs);
+    } else if (isSolB) {
+      const { instructions: wrapIxs } = await this.buildWrapSolInstructions(amountB);
+      instructions.push(...wrapIxs);
+    }
+
+    // 1. createPool instruction
+    const createPoolIx = await this.program.methods
+      .createPool(feeBps)
+      .accounts({
+        authority: userPublicKey,
+        config: getConfigAddress(),
+        tokenProgramA,
+        tokenProgramB,
+        tokenProgramLp: TOKEN_PROGRAM_ID,
+        mintA,
+        mintB,
+        pool,
+        poolAuthority: getPoolAuthorityAddress(pool),
+        vaultA: PublicKey.findProgramAddressSync([SEED_VAULT_A, pool.toBuffer()], DEX_PROGRAM_ID)[0],
+        vaultB: PublicKey.findProgramAddressSync([SEED_VAULT_B, pool.toBuffer()], DEX_PROGRAM_ID)[0],
+        lpMint: PublicKey.findProgramAddressSync([SEED_LP_MINT, pool.toBuffer()], DEX_PROGRAM_ID)[0],
+        systemProgram: SystemProgram.programId,
+      } as any)
+      .instruction();
+
+    instructions.push(createPoolIx);
+
+    // 2. addLiquidity instruction — amounts must match pool's on-chain mint order
+    const sameOrder = tokenA.equals(mintA);
+    const onChainAmountA = sameOrder ? amountA : amountB;
+    const onChainAmountB = sameOrder ? amountB : amountA;
+
+    const poolAccountLike = { mintA, mintB, vaultA: PublicKey.findProgramAddressSync([SEED_VAULT_A, pool.toBuffer()], DEX_PROGRAM_ID)[0], vaultB: PublicKey.findProgramAddressSync([SEED_VAULT_B, pool.toBuffer()], DEX_PROGRAM_ID)[0], lpMint: PublicKey.findProgramAddressSync([SEED_LP_MINT, pool.toBuffer()], DEX_PROGRAM_ID)[0] };
+    const accounts = await this.buildPoolAccounts(pool, poolAccountLike, userPublicKey);
+
+    const addLiquidityIx = await this.program.methods
+      .addLiquidity(new anchor.BN(onChainAmountA), new anchor.BN(onChainAmountB), new anchor.BN(minLp))
+      .accounts({ user: userPublicKey, ...accounts } as any)
+      .instruction();
+
+    instructions.push(addLiquidityIx);
+
+    const tx = new Transaction().add(...instructions);
+    const signature = await this.signAndSendWithRetry(tx, extraSigners);
+    return { pool, signature };
+  }
+
+  // ---- addLiquidity (separate, for existing pools) ----
 
   async addLiquidity(
     pool: PublicKey,
