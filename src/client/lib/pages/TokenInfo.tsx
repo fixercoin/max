@@ -5,6 +5,7 @@ import { Connection, PublicKey } from '@solana/web3.js';
 import { useDexScreenerPrice } from '../hooks/useDexScreenerPrice';
 
 const TOKEN_PROGRAM_ID = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+const SOL_MINT = 'So11111111111111111111111111111111111111112';
 
 const RPC_BY_NETWORK: Record<string, string> = {
   devnet: 'https://devnet.helius-rpc.com/?api-key=5b23be01-d173-442f-b05a-f923a192e8b2',
@@ -35,6 +36,7 @@ const TokenInfo: React.FC = () => {
   const [swapAmount, setSwapAmount] = useState('');
   const [swapStatus, setSwapStatus] = useState('');
   const [swapDirection, setSwapDirection] = useState<'buy' | 'sell'>('buy');
+  const [isSwapping, setIsSwapping] = useState(false);
 
   const tokenMints = useMemo(() => deployedTokens.map((t) => t.mint), [deployedTokens]);
   const { tokenPrices } = useDexScreenerPrice(tokenMints);
@@ -81,6 +83,14 @@ const TokenInfo: React.FC = () => {
         (p: any) => p.tokenA === selectedTokenForDetails || p.tokenB === selectedTokenForDetails
       ),
     [pools, selectedTokenForDetails]
+  );
+
+  const solPool = useMemo(
+    () =>
+      poolsWithToken.find(
+        (p: any) => p.tokenA === SOL_MINT || p.tokenB === SOL_MINT
+      ) || null,
+    [poolsWithToken]
   );
 
   const loadTrades = useCallback(async () => {
@@ -138,36 +148,62 @@ const TokenInfo: React.FC = () => {
       setSwapStatus('Enter a valid amount');
       return;
     }
-
-    const SOL_MINT = 'So11111111111111111111111111111111111111112';
-    const poolsForToken = poolsWithToken.filter(
-      (p: any) => p.tokenA === SOL_MINT || p.tokenB === SOL_MINT
-    );
-
-    if (poolsForToken.length === 0) {
-      setSwapStatus('No SOL pool for this token');
+    if (!solPool) {
+      setSwapStatus('No SOL pool for this token — create a pool first');
       return;
     }
 
-    const pool = poolsForToken[0];
-    const tokenIn = swapDirection === 'sell'
-      ? new PublicKey(selectedToken.mint)
-      : new PublicKey(SOL_MINT);
-    const tokenOut = swapDirection === 'sell'
-      ? new PublicKey(SOL_MINT)
-      : new PublicKey(selectedToken.mint);
+    const poolPubkey = new PublicKey(solPool.poolAddress);
+    const solPubkey = new PublicKey(SOL_MINT);
+    const userPubkey = new PublicKey(wallet.publicKey);
 
-    const decimalsIn = swapDirection === 'sell' ? (selectedToken.decimals ?? 6) : 9;
-    const rawIn = Math.floor(amt * Math.pow(10, decimalsIn));
+    const isSell = swapDirection === 'sell';
+    const tokenDecimals = selectedToken.decimals ?? 6;
+    const amountInRaw = isSell
+      ? Math.floor(amt * Math.pow(10, tokenDecimals))
+      : Math.floor(amt * 1e9);
 
-    setSwapStatus('Signing swap…');
+    const tokenIn = isSell ? new PublicKey(selectedToken.mint) : solPubkey;
+    const tokenOut = isSell ? solPubkey : new PublicKey(selectedToken.mint);
+
+    setIsSwapping(true);
     try {
-      const sig = await dexClient.swap(new PublicKey(pool.poolAddress), tokenIn, tokenOut, rawIn, 0);
-      setSwapStatus(`✓ Swap confirmed: ${sig.slice(0, 12)}...`);
+      if (!isSell) {
+        setSwapStatus('Wrapping SOL to wSOL...');
+        await dexClient.wrapSol(amountInRaw);
+      }
+
+      const balanceIn = await dexClient.getTokenBalance(tokenIn, userPubkey);
+      if (balanceIn < amountInRaw) {
+        const d = isSell ? tokenDecimals : 9;
+        setSwapStatus(
+          `Insufficient ${isSell ? selectedToken.symbol : 'SOL'} balance. ` +
+          `Have: ${(balanceIn / Math.pow(10, d)).toFixed(6)}, Need: ${(amountInRaw / Math.pow(10, d)).toFixed(6)}`
+        );
+        return;
+      }
+
+      const validation = await dexClient.validateSwapPossibility(
+        poolPubkey,
+        tokenIn,
+        tokenOut,
+        amountInRaw,
+        userPubkey
+      );
+      if (!validation.valid) {
+        setSwapStatus(`Swap not possible: ${validation.error || 'unknown'}`);
+        return;
+      }
+
+      setSwapStatus('Signing swap...');
+      const sig = await dexClient.swap(poolPubkey, tokenIn, tokenOut, amountInRaw, 0);
+      setSwapStatus(`✓ Swap confirmed: ${sig.slice(0, 16)}...`);
       setSwapAmount('');
       loadTrades();
     } catch (e: any) {
       setSwapStatus(`Swap failed: ${e?.message || e}`);
+    } finally {
+      setIsSwapping(false);
     }
   };
 
@@ -176,9 +212,10 @@ const TokenInfo: React.FC = () => {
     setCurrentPage('tokenDetail');
   };
 
+  const tokenDecimals = selectedToken?.decimals ?? 6;
+
   return (
     <div className="token-info-page">
-      {/* Header: token name + live price + 24h change */}
       <div className="token-info-header">
         <div className="header-token-left">
           {selectedToken?.logo ? (
@@ -207,7 +244,6 @@ const TokenInfo: React.FC = () => {
       </div>
 
       <div className="token-info-body">
-        {/* LEFT: token list */}
         <div className="col-left">
           <div className="col-header">
             <span>TOKENS</span>
@@ -260,7 +296,6 @@ const TokenInfo: React.FC = () => {
           </div>
         </div>
 
-        {/* CENTER: chart */}
         <div className="col-center">
           <div className="chart-header">
             <span>CHART</span>
@@ -280,7 +315,6 @@ const TokenInfo: React.FC = () => {
           </div>
         </div>
 
-        {/* RIGHT: swap + order book */}
         <div className="col-right">
           <div className="swap-panel">
             <div className="panel-header">SWAP</div>
@@ -288,13 +322,13 @@ const TokenInfo: React.FC = () => {
               <div className="swap-direction-tabs">
                 <button
                   className={`swap-tab ${swapDirection === 'buy' ? 'active' : ''}`}
-                  onClick={() => setSwapDirection('buy')}
+                  onClick={() => { setSwapDirection('buy'); setSwapStatus(''); }}
                 >
                   BUY
                 </button>
                 <button
                   className={`swap-tab ${swapDirection === 'sell' ? 'active' : ''}`}
-                  onClick={() => setSwapDirection('sell')}
+                  onClick={() => { setSwapDirection('sell'); setSwapStatus(''); }}
                 >
                   SELL
                 </button>
@@ -306,10 +340,21 @@ const TokenInfo: React.FC = () => {
                 value={swapAmount}
                 onChange={(e) => setSwapAmount(e.target.value)}
               />
-              <button className="swap-btn" onClick={handleSwap} disabled={!selectedToken || !wallet}>
-                {swapDirection === 'buy' ? `BUY ${selectedToken?.symbol || ''}` : `SELL ${selectedToken?.symbol || ''}`}
+              <button
+                className="swap-btn"
+                onClick={handleSwap}
+                disabled={!selectedToken || !wallet || isSwapping}
+              >
+                {isSwapping
+                  ? 'PROCESSING...'
+                  : swapDirection === 'buy'
+                    ? `BUY ${selectedToken?.symbol || ''}`
+                    : `SELL ${selectedToken?.symbol || ''}`}
               </button>
               {swapStatus && <div className="swap-status">{swapStatus}</div>}
+              {!solPool && selectedToken && (
+                <div className="swap-warning">No SOL pool — create a pool for this token first</div>
+              )}
             </div>
           </div>
 
@@ -319,15 +364,22 @@ const TokenInfo: React.FC = () => {
               {poolsWithToken.length > 0 && (
                 <div className="orderbook-section">
                   <div className="orderbook-section-title">POOL RESERVES</div>
-                  {poolsWithToken.map((pool: any, idx: number) => (
-                    <div key={idx} className="pool-reserve-row">
-                      <div className="pool-reserve-pair">{pool.symbolA}/{pool.symbolB}</div>
-                      <div className="pool-reserve-values">
-                        <span>{Number(pool.reserveA || 0).toLocaleString()} {pool.symbolA}</span>
-                        <span>{Number(pool.reserveB || 0).toLocaleString()} {pool.symbolB}</span>
+                  {poolsWithToken.map((pool: any, idx: number) => {
+                    const isTokenA = pool.tokenA === selectedTokenForDetails;
+                    const decA = isTokenA ? tokenDecimals : 9;
+                    const decB = isTokenA ? 9 : tokenDecimals;
+                    const reserveA = Number(pool.reserveA || 0) / Math.pow(10, decA);
+                    const reserveB = Number(pool.reserveB || 0) / Math.pow(10, decB);
+                    return (
+                      <div key={idx} className="pool-reserve-row">
+                        <div className="pool-reserve-pair">{pool.symbolA}/{pool.symbolB}</div>
+                        <div className="pool-reserve-values">
+                          <span>{reserveA.toLocaleString()} {pool.symbolA}</span>
+                          <span>{reserveB.toLocaleString()} {pool.symbolB}</span>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
               <div className="orderbook-section">
@@ -415,6 +467,7 @@ const TokenInfo: React.FC = () => {
         .swap-btn { padding: 11px; background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%); border: none; border-radius: 6px; color: white; font-size: 12px; font-weight: 700; cursor: pointer; letter-spacing: 1px; }
         .swap-btn:disabled { opacity: 0.5; cursor: not-allowed; }
         .swap-status { font-size: 11px; color: #8e9bae; text-align: center; word-break: break-all; }
+        .swap-warning { font-size: 11px; color: #f39c12; text-align: center; padding: 8px; background: rgba(243, 156, 18, 0.1); border-radius: 6px; border-left: 3px solid #f39c12; }
         .orderbook-body { padding: 12px 14px; }
         .orderbook-section { margin-bottom: 16px; }
         .orderbook-section:last-child { margin-bottom: 0; }
