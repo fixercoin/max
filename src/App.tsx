@@ -2,8 +2,7 @@ import React, { useState, useEffect } from 'react';
 import Header from './client/components/Header';
 import DeployTokenPage from './client/lib/pages/DeployTokenPage';
 import SwapRouterPage from './client/lib/pages/SwapRouterPage';
-import TokenRowList from './client/lib/pages/TokenRowList';
-import TokenDetailsPage from './client/lib/pages/TokenDetailsPage';
+import TokenInfo from './client/lib/pages/TokenInfo';
 import { AppContext, AppContextType } from './client/context/AppContext';
 import { MaxDexClient } from './client/lib/maxDexClient';
 import { Connection } from '@solana/web3.js';
@@ -20,54 +19,25 @@ const App: React.FC = () => {
   const [selectedTokenForDetails, setSelectedTokenForDetails] = useState<string | null>(null);
   const [dexClient, setDexClient] = useState<MaxDexClient | null>(null);
 
-  // Load saved data from localStorage
   useEffect(() => {
     const savedTokens = localStorage.getItem('MAX_deployed');
-    if (savedTokens) {
-      try {
-        setDeployedTokens(JSON.parse(savedTokens));
-      } catch (e) {
-        console.error('Failed to parse saved tokens:', e);
-      }
-    }
-
+    if (savedTokens) { try { setDeployedTokens(JSON.parse(savedTokens)); } catch (e) { console.error(e); } }
     const savedPools = localStorage.getItem('MAX_pools');
-    if (savedPools) {
-      try {
-        setPools(JSON.parse(savedPools));
-      } catch (e) {
-        console.error('Failed to parse saved pools:', e);
-      }
-    }
+    if (savedPools) { try { setPools(JSON.parse(savedPools)); } catch (e) { console.error(e); } }
   }, []);
 
   useEffect(() => {
-    if (!wallet) {
-      setDexClient(null);
-      return;
-    }
+    if (!wallet) { setDexClient(null); return; }
     setDexClient(new MaxDexClient(new Connection(DEVNET_RPC), wallet));
   }, [wallet]);
 
-  // Persist to localStorage
   useEffect(() => {
-    if (deployedTokens.length > 0) {
-      localStorage.setItem('MAX_deployed', JSON.stringify(deployedTokens));
-    }
+    if (deployedTokens.length > 0) localStorage.setItem('MAX_deployed', JSON.stringify(deployedTokens));
   }, [deployedTokens]);
 
   useEffect(() => {
-    if (pools.length > 0) {
-      localStorage.setItem('MAX_pools', JSON.stringify(pools));
-    }
+    if (pools.length > 0) localStorage.setItem('MAX_pools', JSON.stringify(pools));
   }, [pools]);
-
-  // Auto-select first token when entering the tokens page
-  useEffect(() => {
-    if (currentPage === 'tokens' && !selectedTokenForDetails && deployedTokens.length > 0) {
-      setSelectedTokenForDetails(deployedTokens[0].mint);
-    }
-  }, [currentPage, selectedTokenForDetails, deployedTokens]);
 
   const contextValue: AppContextType = {
     wallet,
@@ -91,20 +61,7 @@ const App: React.FC = () => {
       case 'swap':
         return <SwapRouterPage />;
       case 'tokens':
-        return (
-          <div className="page-layout">
-            <div className="page-left">
-              <TokenRowList />
-            </div>
-            <div className="page-right">
-              {selectedTokenForDetails ? (
-                <TokenDetailsPage />
-              ) : (
-                <div className="empty-detail">Select a token to view details</div>
-              )}
-            </div>
-          </div>
-        );
+        return <TokenInfo />;
       default:
         return null;
     }
