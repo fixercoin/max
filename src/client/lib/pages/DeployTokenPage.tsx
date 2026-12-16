@@ -146,7 +146,7 @@ const DeployTokenPage: React.FC = () => {
       if (bannerUri) metadataJson.banner = ipfsToGateway(bannerUri);
       const metadataUri = await uploadJsonToIPFS(metadataJson);
 
-      // 3. Deploy SPL mint
+      // 3. Deploy SPL mint (transaction 1)
       setStatus('PREPARING TRANSACTION...');
       const rpcEndpoint = SOLANA_RPC_ENDPOINTS[selectedNetwork as keyof typeof SOLANA_RPC_ENDPOINTS];
       let client = dexClient;
@@ -163,9 +163,10 @@ const DeployTokenPage: React.FC = () => {
       const mintStr = mintAddress.toString();
       const tokenInfoStr = client.getTokenInfoAddress(mintAddress).toString();
 
-      // 4. Attach Metaplex metadata (backend builds tx, browser wallet signs)
+      // 4. Attach Metaplex metadata (transaction 2 — separate, after mint confirmed)
       setStatus('ATTACHING METADATA...');
       let metadataSig = '';
+      let metadataFailed = false;
       try {
         metadataSig = await client.attachMetadata(
           mintAddress,
@@ -175,9 +176,9 @@ const DeployTokenPage: React.FC = () => {
           selectedNetwork
         );
       } catch (metaErr: any) {
+        metadataFailed = true;
         console.warn('Metadata attach failed:', metaErr);
         setStatus(`MINT DEPLOYED BUT METADATA FAILED: ${metaErr?.message || metaErr}`);
-        // Continue — record token with metadataSignature = null so user can retry later
       }
 
       const explorerUrl = `https://explorer.solana.com/address/${mintStr}?cluster=${selectedNetwork}`;
