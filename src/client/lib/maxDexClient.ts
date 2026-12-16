@@ -6,14 +6,17 @@ import {
   TOKEN_PROGRAM_ID,
   TOKEN_2022_PROGRAM_ID,
   ASSOCIATED_TOKEN_PROGRAM_ID,
+  NATIVE_MINT,
   getAssociatedTokenAddressSync,
   getAccount,
   getMint,
   createAssociatedTokenAccountInstruction,
+  createSyncNativeInstruction,
 } from "@solana/spl-token";
 import idl from '../../idl.json';
 
 export const DEX_PROGRAM_ID = new PublicKey("G1A5GRXGzLNnfRB7M3XggYdUoFJqFQ81c1tanwqW5zRU");
+export const WSOL_MINT = NATIVE_MINT;
 
 const SEED_CONFIG = Buffer.from("config");
 const SEED_POOL = Buffer.from("pool");
@@ -305,7 +308,7 @@ export class MaxDexClient {
     return this.program.account.tokenInfo.fetch(getTokenInfoAddress(mint));
   }
 
-  // ---- createPool: manual build + sendWithRetry ----
+  // ---- createPool ----
 
   async createPool(tokenA: PublicKey, tokenB: PublicKey, feeBps: number): Promise<PublicKey> {
     if (!tokenA || !tokenB) throw new Error('Token addresses are required');
@@ -375,6 +378,51 @@ export class MaxDexClient {
       systemProgram: SystemProgram.programId,
     };
   }
+
+  // ---- wrap SOL into wSOL ----
+
+  async wrapSol(amountLamports: number): Promise<PublicKey> {
+    const owner = this.provider.wallet.publicKey;
+    const wSolAta = getAssociatedTokenAddressSync(
+      NATIVE_MINT,
+      owner,
+      false,
+      TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID
+    );
+
+    const ataInfo = await this.connection.getAccountInfo(wSolAta);
+    const instructions = [];
+
+    if (!ataInfo) {
+      instructions.push(
+        createAssociatedTokenAccountInstruction(
+          owner,
+          wSolAta,
+          owner,
+          NATIVE_MINT,
+          TOKEN_PROGRAM_ID,
+          ASSOCIATED_TOKEN_PROGRAM_ID
+        )
+      );
+    }
+
+    instructions.push(
+      SystemProgram.transfer({
+        fromPubkey: owner,
+        toPubkey: wSolAta,
+        lamports: amountLamports,
+      })
+    );
+
+    instructions.push(createSyncNativeInstruction(wSolAta));
+
+    const tx = new Transaction().add(...instructions);
+    await this.signAndSendWithRetry(tx);
+    return wSolAta;
+  }
+
+  // ---- addLiquidity: wraps SOL automatically if one side is wSOL ----
 
   async addLiquidity(
     pool: PublicKey,
