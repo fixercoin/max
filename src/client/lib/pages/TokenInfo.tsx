@@ -322,9 +322,10 @@ const TokenInfo: React.FC = () => {
 
   return (
     <div className="token-info-page">
-      {/* MOBILE-ONLY HEADER */}
+      {/* MOBILE-ONLY: banner → marquee → search → token list → pulsing 0 FEES */}
       <div className="mobile-header">
         <div className="mobile-banner"><h1>MAX</h1></div>
+
         <div className="mobile-marquee">
           <div className="mobile-marquee-track">
             <span>SWAP ANY TOKEN ON MAX DEX • ZERO FEES • SOLANA DEVNET • </span>
@@ -332,295 +333,338 @@ const TokenInfo: React.FC = () => {
             <span>SWAP ANY TOKEN ON MAX DEX • ZERO FEES • SOLANA DEVNET • </span>
           </div>
         </div>
+
+        {/* SEARCH */}
         <div className="mobile-search-wrap">
           <input
             type="text"
             className="mobile-search-input"
-            placeholder="Search tokens..."
+            placeholder="Search tokens by name, symbol, or mint..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
         </div>
+
+        {/* TOKEN LIST — filtered by search */}
+        <div className="mobile-token-list">
+          {filtered.length === 0 ? (
+            <div className="mobile-list-empty">
+              {deployedTokens.length === 0 ? 'NO TOKENS DEPLOYED YET' : 'NO TOKENS MATCH YOUR SEARCH'}
+            </div>
+          ) : (
+            filtered.map(({ token, price, change24h, source }, idx) => (
+              <div
+                key={token.mint}
+                className={`mobile-token-row ${selectedTokenForDetails === token.mint ? 'active' : ''}`}
+                onClick={() => handleTokenClick(token.mint)}
+              >
+                <div className="mobile-token-rank">{idx + 1}</div>
+                {token.logo ? (
+                  <img src={token.logo} alt={token.symbol} className="mobile-token-logo" />
+                ) : (
+                  <div className="mobile-token-logo-placeholder">
+                    {token.symbol?.substring(0, 2)}
+                  </div>
+                )}
+                <div className="mobile-token-text">
+                  <div className="mobile-token-name">{token.name}</div>
+                  <div className="mobile-token-symbol">{token.symbol}</div>
+                </div>
+                <div className="mobile-token-right">
+                  <div className="mobile-token-price">{formatPrice(price)}</div>
+                  <div className={`mobile-token-change ${change24h >= 0 ? 'positive' : 'negative'}`}>
+                    {source === 'dexscreener'
+                      ? formatChange(change24h)
+                      : source === 'pool' ? 'AMM' : '—'}
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* PULSING 0 FEES */}
         <div className="mobile-fees">
           <div className="mobile-fees-glow"><span className="mobile-fees-text">0 FEES</span></div>
         </div>
       </div>
 
-      {/* DESKTOP HEADER */}
-      <div className="token-info-header desktop-only">
-        <div className="header-token-left">
-          {selectedToken?.logo ? (
-            <img src={selectedToken.logo} alt={selectedToken.symbol} className="header-logo" />
-          ) : (
-            <div className="header-logo-placeholder">
-              {selectedToken?.symbol?.substring(0, 2) || '?'}
+      {/* DESKTOP-ONLY: full 3-column layout + info card */}
+      <div className="desktop-layout">
+        <div className="token-info-header">
+          <div className="header-token-left">
+            {selectedToken?.logo ? (
+              <img src={selectedToken.logo} alt={selectedToken.symbol} className="header-logo" />
+            ) : (
+              <div className="header-logo-placeholder">
+                {selectedToken?.symbol?.substring(0, 2) || '?'}
+              </div>
+            )}
+            <div className="header-token-text">
+              <div className="header-token-name">{selectedToken?.name || 'Select token'}</div>
+              <div className="header-token-symbol">{selectedToken?.symbol}</div>
             </div>
-          )}
-          <div className="header-token-text">
-            <div className="header-token-name">{selectedToken?.name || 'Select token'}</div>
-            <div className="header-token-symbol">{selectedToken?.symbol}</div>
           </div>
-        </div>
-        <div className="header-price-wrap">
-          <div className="header-price">{formatPrice(selectedPrice.price)}</div>
-          <div className={`header-change ${selectedPrice.change24h >= 0 ? 'positive' : 'negative'}`}>
-            {selectedPrice.source === 'pool'
-              ? 'AMM SPOT'
-              : selectedPrice.source === 'dexscreener'
-                ? `${formatChange(selectedPrice.change24h)} 24h`
-                : 'NO PRICE DATA'}
-          </div>
-        </div>
-      </div>
-
-      <div className="token-info-body">
-        {/* LEFT: token list */}
-        <div className="col-left">
-          <div className="col-header">
-            <span>TOKENS</span>
-            <span className="col-count">{filtered.length}</span>
-          </div>
-          <div className="search-wrap desktop-only">
-            <input
-              type="text"
-              className="search-input"
-              placeholder="Search tokens..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-          <div className="token-list">
-            {filtered.length === 0 ? (
-              <div className="list-empty">NO TOKENS</div>
-            ) : (
-              filtered.map(({ token, price, change24h, source }, idx) => (
-                <div
-                  key={token.mint}
-                  className={`token-row ${selectedTokenForDetails === token.mint ? 'active' : ''}`}
-                  onClick={() => handleTokenClick(token.mint)}
-                >
-                  <div className="token-row-rank">{idx + 1}</div>
-                  <div className="token-row-main">
-                    {token.logo ? (
-                      <img src={token.logo} alt={token.symbol} className="token-row-logo" />
-                    ) : (
-                      <div className="token-row-logo-placeholder">
-                        {token.symbol?.substring(0, 2)}
-                      </div>
-                    )}
-                    <div className="token-row-text">
-                      <div className="token-row-name">{token.name}</div>
-                      <div className="token-row-symbol">{token.symbol}</div>
-                    </div>
-                  </div>
-                  <div className="token-row-right">
-                    <div className="token-row-price">{formatPrice(price)}</div>
-                    <div className={`token-row-change ${change24h >= 0 ? 'positive' : 'negative'}`}>
-                      {source === 'dexscreener'
-                        ? formatChange(change24h)
-                        : source === 'pool' ? 'AMM' : '—'}
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
+          <div className="header-price-wrap">
+            <div className="header-price">{formatPrice(selectedPrice.price)}</div>
+            <div className={`header-change ${selectedPrice.change24h >= 0 ? 'positive' : 'negative'}`}>
+              {selectedPrice.source === 'pool'
+                ? 'AMM SPOT'
+                : selectedPrice.source === 'dexscreener'
+                  ? `${formatChange(selectedPrice.change24h)} 24h`
+                  : 'NO PRICE DATA'}
+            </div>
           </div>
         </div>
 
-        {/* CENTER: chart */}
-        <div className="col-center">
-          <div className="chart-header">
-            <span>CHART</span>
-            {selectedToken && <span className="chart-pair">{selectedToken.symbol}/USDT</span>}
-          </div>
-          <div className="chart-wrapper">
-            {selectedTokenForDetails ? (
-              <iframe
-                src={`https://birdeye.so/token/${selectedTokenForDetails}?chain=solana`}
-                className="chart-iframe"
-                title="Token Chart"
-                allow="clipboard-write"
+        <div className="token-info-body">
+          {/* LEFT: token list */}
+          <div className="col-left">
+            <div className="col-header">
+              <span>TOKENS</span>
+              <span className="col-count">{filtered.length}</span>
+            </div>
+            <div className="search-wrap">
+              <input
+                type="text"
+                className="search-input"
+                placeholder="Search tokens..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
               />
-            ) : (
-              <div className="chart-empty">Select a token to view chart</div>
-            )}
-          </div>
-        </div>
-
-        {/* RIGHT: swap + order book + created pool */}
-        <div className="col-right">
-          {/* SWAP PANEL with amount + balance + MAX */}
-          <div className="swap-panel">
-            <div className="panel-header">SWAP</div>
-            <div className="swap-body">
-              <div className="swap-direction-tabs">
-                <button
-                  className={`swap-tab ${swapDirection === 'buy' ? 'active' : ''}`}
-                  onClick={() => { setSwapDirection('buy'); setSwapStatus(''); setSwapAmount(''); }}
-                >
-                  BUY
-                </button>
-                <button
-                  className={`swap-tab ${swapDirection === 'sell' ? 'active' : ''}`}
-                  onClick={() => { setSwapDirection('sell'); setSwapStatus(''); setSwapAmount(''); }}
-                >
-                  SELL
-                </button>
-              </div>
-
-              <div className="amount-label-row">
-                <span className="amount-label">
-                  {swapDirection === 'buy' ? 'SOL AMOUNT' : `${selectedToken?.symbol || 'TOKEN'} AMOUNT`}
-                </span>
-                {wallet && (
-                  <span className="balance-hint">
-                    {loadingBalance
-                      ? '...'
-                      : `Bal: ${
-                          swapDirection === 'buy'
-                            ? (solBalance ?? 0).toFixed(4)
-                            : (tokenBalance ?? 0).toLocaleString(undefined, { maximumFractionDigits: 4 })
-                        } ${swapDirection === 'buy' ? 'SOL' : selectedToken?.symbol || ''}`}
-                    <button
-                      type="button"
-                      className="max-btn"
-                      onClick={() => {
-                        if (maxAmount > 0) {
-                          const val = swapDirection === 'buy' ? Math.max(0, maxAmount - 0.01) : maxAmount;
-                          setSwapAmount(val.toString());
-                        }
-                      }}
-                      disabled={maxAmount <= 0}
-                    >
-                      MAX
-                    </button>
-                  </span>
-                )}
-              </div>
-
-              <div className="amount-input-row">
-                <input
-                  type="number"
-                  className="amount-input"
-                  placeholder={swapDirection === 'buy' ? 'Enter SOL amount' : `Enter ${selectedToken?.symbol} amount`}
-                  value={swapAmount}
-                  onChange={(e) => setSwapAmount(e.target.value)}
-                  min="0"
-                  step="any"
-                />
-                <div className="input-currency">
-                  {swapDirection === 'buy' ? 'SOL' : selectedToken?.symbol || ''}
-                </div>
-              </div>
-
-              <button
-                className="swap-btn"
-                onClick={handleSwap}
-                disabled={!selectedToken || !wallet || isSwapping}
-              >
-                {isSwapping
-                  ? 'PROCESSING...'
-                  : swapDirection === 'buy'
-                    ? `BUY ${selectedToken?.symbol || ''}`
-                    : `SELL ${selectedToken?.symbol || ''}`}
-              </button>
-              {swapStatus && <div className="swap-status">{swapStatus}</div>}
-              {!solPool && selectedToken && (
-                <div className="swap-warning">No SOL pool — create a pool for this token first</div>
+            </div>
+            <div className="token-list">
+              {filtered.length === 0 ? (
+                <div className="list-empty">NO TOKENS</div>
+              ) : (
+                filtered.map(({ token, price, change24h, source }, idx) => (
+                  <div
+                    key={token.mint}
+                    className={`token-row ${selectedTokenForDetails === token.mint ? 'active' : ''}`}
+                    onClick={() => handleTokenClick(token.mint)}
+                  >
+                    <div className="token-row-rank">{idx + 1}</div>
+                    <div className="token-row-main">
+                      {token.logo ? (
+                        <img src={token.logo} alt={token.symbol} className="token-row-logo" />
+                      ) : (
+                        <div className="token-row-logo-placeholder">
+                          {token.symbol?.substring(0, 2)}
+                        </div>
+                      )}
+                      <div className="token-row-text">
+                        <div className="token-row-name">{token.name}</div>
+                        <div className="token-row-symbol">{token.symbol}</div>
+                      </div>
+                    </div>
+                    <div className="token-row-right">
+                      <div className="token-row-price">{formatPrice(price)}</div>
+                      <div className={`token-row-change ${change24h >= 0 ? 'positive' : 'negative'}`}>
+                        {source === 'dexscreener'
+                          ? formatChange(change24h)
+                          : source === 'pool' ? 'AMM' : '—'}
+                      </div>
+                    </div>
+                  </div>
+                ))
               )}
             </div>
           </div>
 
-          {/* CREATED POOL CARD */}
-          {poolsWithToken.length > 0 && (
-            <div className="pool-created-panel">
-              <div className="panel-header">CREATED POOL</div>
-              <div className="pool-created-body">
-                {poolsWithToken.map((pool: any, idx: number) => {
-                  const isTokenA = pool.tokenA === selectedTokenForDetails;
-                  const decA = isTokenA ? tokenDecimals : 9;
-                  const decB = isTokenA ? 9 : tokenDecimals;
-                  const reserveA = Number(pool.reserveA || 0) / Math.pow(10, decA);
-                  const reserveB = Number(pool.reserveB || 0) / Math.pow(10, decB);
-                  return (
-                    <div key={idx} className="pool-created-item">
-                      <div className="pool-created-pair">{pool.symbolA}/{pool.symbolB}</div>
-                      <div className="pool-created-address mono">{pool.poolAddress}</div>
-                      <div className="pool-created-reserves">
-                        <span>{reserveA.toLocaleString()} {pool.symbolA}</span>
-                        <span>{reserveB.toLocaleString()} {pool.symbolB}</span>
-                      </div>
-                      <div className="pool-created-fee">Fee: {(pool.fee || 0) / 100}%</div>
-                    </div>
-                  );
-                })}
+          {/* CENTER: chart */}
+          <div className="col-center">
+            <div className="chart-header">
+              <span>CHART</span>
+              {selectedToken && <span className="chart-pair">{selectedToken.symbol}/USDT</span>}
+            </div>
+            <div className="chart-wrapper">
+              {selectedTokenForDetails ? (
+                <iframe
+                  src={`https://birdeye.so/token/${selectedTokenForDetails}?chain=solana`}
+                  className="chart-iframe"
+                  title="Token Chart"
+                  allow="clipboard-write"
+                />
+              ) : (
+                <div className="chart-empty">Select a token to view chart</div>
+              )}
+            </div>
+          </div>
+
+          {/* RIGHT: swap + created pool + order book */}
+          <div className="col-right">
+            <div className="swap-panel">
+              <div className="panel-header">SWAP</div>
+              <div className="swap-body">
+                <div className="swap-direction-tabs">
+                  <button
+                    className={`swap-tab ${swapDirection === 'buy' ? 'active' : ''}`}
+                    onClick={() => { setSwapDirection('buy'); setSwapStatus(''); setSwapAmount(''); }}
+                  >
+                    BUY
+                  </button>
+                  <button
+                    className={`swap-tab ${swapDirection === 'sell' ? 'active' : ''}`}
+                    onClick={() => { setSwapDirection('sell'); setSwapStatus(''); setSwapAmount(''); }}
+                  >
+                    SELL
+                  </button>
+                </div>
+
+                <div className="amount-label-row">
+                  <span className="amount-label">
+                    {swapDirection === 'buy' ? 'SOL AMOUNT' : `${selectedToken?.symbol || 'TOKEN'} AMOUNT`}
+                  </span>
+                  {wallet && (
+                    <span className="balance-hint">
+                      {loadingBalance
+                        ? '...'
+                        : `Bal: ${
+                            swapDirection === 'buy'
+                              ? (solBalance ?? 0).toFixed(4)
+                              : (tokenBalance ?? 0).toLocaleString(undefined, { maximumFractionDigits: 4 })
+                          } ${swapDirection === 'buy' ? 'SOL' : selectedToken?.symbol || ''}`}
+                      <button
+                        type="button"
+                        className="max-btn"
+                        onClick={() => {
+                          if (maxAmount > 0) {
+                            const val = swapDirection === 'buy' ? Math.max(0, maxAmount - 0.01) : maxAmount;
+                            setSwapAmount(val.toString());
+                          }
+                        }}
+                        disabled={maxAmount <= 0}
+                      >
+                        MAX
+                      </button>
+                    </span>
+                  )}
+                </div>
+
+                <div className="amount-input-row">
+                  <input
+                    type="number"
+                    className="amount-input"
+                    placeholder={swapDirection === 'buy' ? 'Enter SOL amount' : `Enter ${selectedToken?.symbol} amount`}
+                    value={swapAmount}
+                    onChange={(e) => setSwapAmount(e.target.value)}
+                    min="0"
+                    step="any"
+                  />
+                  <div className="input-currency">
+                    {swapDirection === 'buy' ? 'SOL' : selectedToken?.symbol || ''}
+                  </div>
+                </div>
+
+                <button
+                  className="swap-btn"
+                  onClick={handleSwap}
+                  disabled={!selectedToken || !wallet || isSwapping}
+                >
+                  {isSwapping
+                    ? 'PROCESSING...'
+                    : swapDirection === 'buy'
+                      ? `BUY ${selectedToken?.symbol || ''}`
+                      : `SELL ${selectedToken?.symbol || ''}`}
+                </button>
+                {swapStatus && <div className="swap-status">{swapStatus}</div>}
+                {!solPool && selectedToken && (
+                  <div className="swap-warning">No SOL pool — create a pool for this token first</div>
+                )}
               </div>
             </div>
-          )}
 
-          {/* ORDER BOOK */}
-          <div className="orderbook-panel">
-            <div className="panel-header">ORDER BOOK</div>
-            <div className="orderbook-body">
-              <div className="orderbook-section">
-                <div className="orderbook-section-title">RECENT TRADES</div>
-                {loadingTrades ? (
-                  <div className="orderbook-empty">Loading…</div>
-                ) : trades.length === 0 ? (
-                  <div className="orderbook-empty">No trades yet</div>
-                ) : (
-                  <div className="trades-list">
-                    {trades.map((t) => (
-                      <div key={t.signature} className="trade-row">
-                        <span className={`trade-status ${t.status}`}>{t.status === 'success' ? '✓' : '✗'}</span>
-                        <span className="trade-sig">
-                          {t.signature.slice(0, 10)}...{t.signature.slice(-6)}
-                        </span>
-                        <span className="trade-time">
-                          {new Date(t.timestamp).toLocaleTimeString()}
-                        </span>
+            {poolsWithToken.length > 0 && (
+              <div className="pool-created-panel">
+                <div className="panel-header">CREATED POOL</div>
+                <div className="pool-created-body">
+                  {poolsWithToken.map((pool: any, idx: number) => {
+                    const isTokenA = pool.tokenA === selectedTokenForDetails;
+                    const decA = isTokenA ? tokenDecimals : 9;
+                    const decB = isTokenA ? 9 : tokenDecimals;
+                    const reserveA = Number(pool.reserveA || 0) / Math.pow(10, decA);
+                    const reserveB = Number(pool.reserveB || 0) / Math.pow(10, decB);
+                    return (
+                      <div key={idx} className="pool-created-item">
+                        <div className="pool-created-pair">{pool.symbolA}/{pool.symbolB}</div>
+                        <div className="pool-created-address mono">{pool.poolAddress}</div>
+                        <div className="pool-created-reserves">
+                          <span>{reserveA.toLocaleString()} {pool.symbolA}</span>
+                          <span>{reserveB.toLocaleString()} {pool.symbolB}</span>
+                        </div>
+                        <div className="pool-created-fee">Fee: {(pool.fee || 0) / 100}%</div>
                       </div>
-                    ))}
-                  </div>
-                )}
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="orderbook-panel">
+              <div className="panel-header">ORDER BOOK</div>
+              <div className="orderbook-body">
+                <div className="orderbook-section">
+                  <div className="orderbook-section-title">RECENT TRADES</div>
+                  {loadingTrades ? (
+                    <div className="orderbook-empty">Loading…</div>
+                  ) : trades.length === 0 ? (
+                    <div className="orderbook-empty">No trades yet</div>
+                  ) : (
+                    <div className="trades-list">
+                      {trades.map((t) => (
+                        <div key={t.signature} className="trade-row">
+                          <span className={`trade-status ${t.status}`}>{t.status === 'success' ? '✓' : '✗'}</span>
+                          <span className="trade-sig">
+                            {t.signature.slice(0, 10)}...{t.signature.slice(-6)}
+                          </span>
+                          <span className="trade-time">
+                            {new Date(t.timestamp).toLocaleTimeString()}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
 
-      {/* INFO CARD: 24h low/high/change/volume — desktop only */}
-      <div className="info-card-section desktop-only">
-        <div className="info-card-header">TOKEN INFO</div>
-        <div className="info-card-grid">
-          <div className="info-card-item">
-            <span className="info-card-label">24H LOW</span>
-            <span className="info-card-value">{formatPrice(low24h)}</span>
-          </div>
-          <div className="info-card-item">
-            <span className="info-card-label">24H HIGH</span>
-            <span className="info-card-value">{formatPrice(high24h)}</span>
-          </div>
-          <div className="info-card-item">
-            <span className="info-card-label">24H CHANGE</span>
-            <span className={`info-card-value ${change >= 0 ? 'positive' : 'negative'}`}>
-              {formatChange(change)}
-            </span>
-          </div>
-          <div className="info-card-item">
-            <span className="info-card-label">24H VOLUME</span>
-            <span className="info-card-value">
-              {selectedPrice.volume24h > 0
-                ? `$${selectedPrice.volume24h.toLocaleString(undefined, { maximumFractionDigits: 0 })}`
-                : '—'}
-            </span>
+        <div className="info-card-section">
+          <div className="info-card-header">TOKEN INFO</div>
+          <div className="info-card-grid">
+            <div className="info-card-item">
+              <span className="info-card-label">24H LOW</span>
+              <span className="info-card-value">{formatPrice(low24h)}</span>
+            </div>
+            <div className="info-card-item">
+              <span className="info-card-label">24H HIGH</span>
+              <span className="info-card-value">{formatPrice(high24h)}</span>
+            </div>
+            <div className="info-card-item">
+              <span className="info-card-label">24H CHANGE</span>
+              <span className={`info-card-value ${change >= 0 ? 'positive' : 'negative'}`}>
+                {formatChange(change)}
+              </span>
+            </div>
+            <div className="info-card-item">
+              <span className="info-card-label">24H VOLUME</span>
+              <span className="info-card-value">
+                {selectedPrice.volume24h > 0
+                  ? `$${selectedPrice.volume24h.toLocaleString(undefined, { maximumFractionDigits: 0 })}`
+                  : '—'}
+              </span>
+            </div>
           </div>
         </div>
       </div>
 
       <style>{`
         .token-info-page { display: flex; flex-direction: column; width: 100%; min-height: 100vh; background: linear-gradient(135deg, #0f1419 0%, #151d28 100%); color: #e6edf5; }
+
         .mobile-header { display: none; }
+        .desktop-layout { display: flex; flex-direction: column; width: 100%; }
+
         .token-info-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; background: rgba(12, 17, 26, 0.95); border-bottom: 1px solid #232a36; gap: 16px; }
         .header-token-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
         .header-logo, .header-logo-placeholder { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
@@ -724,28 +768,28 @@ const TokenInfo: React.FC = () => {
         .token-list::-webkit-scrollbar, .trades-list::-webkit-scrollbar, .col-right::-webkit-scrollbar { width: 5px; }
         .token-list::-webkit-scrollbar-thumb, .trades-list::-webkit-scrollbar-thumb, .col-right::-webkit-scrollbar-thumb { background: #232a36; border-radius: 3px; }
 
-        /* MOBILE */
+        /* ---- MOBILE (≤ 1024px) ---- */
         @media (max-width: 1024px) {
-          .desktop-only { display: none !important; }
+          .desktop-layout { display: none !important; }
 
           .mobile-header {
             display: flex;
             flex-direction: column;
             align-items: center;
             gap: 12px;
-            padding: 16px 12px;
+            padding: 20px 12px;
             background: rgba(12, 17, 26, 0.95);
-            border-bottom: 1px solid #232a36;
+            min-height: 100vh;
           }
           .mobile-banner h1 {
             margin: 0;
-            font-size: 28px;
+            font-size: 44px;
             font-weight: 900;
             color: #6c9bd2;
-            letter-spacing: 4px;
+            letter-spacing: 6px;
             text-transform: uppercase;
             text-align: center;
-            text-shadow: 0 0 12px rgba(108, 155, 210, 0.5);
+            text-shadow: 0 0 20px rgba(108, 155, 210, 0.5);
           }
           .mobile-marquee {
             width: 100%;
@@ -753,13 +797,13 @@ const TokenInfo: React.FC = () => {
             background: linear-gradient(90deg, rgba(108, 155, 210, 0.15), rgba(108, 155, 210, 0.05), rgba(108, 155, 210, 0.15));
             border-top: 1px solid #232a36;
             border-bottom: 1px solid #232a36;
-            padding: 6px 0;
+            padding: 8px 0;
           }
           .mobile-marquee-track {
             display: inline-flex;
             white-space: nowrap;
             animation: marquee 20s linear infinite;
-            font-size: 11px;
+            font-size: 12px;
             font-weight: 700;
             color: #6c9bd2;
             letter-spacing: 1px;
@@ -769,47 +813,115 @@ const TokenInfo: React.FC = () => {
             0% { transform: translateX(0); }
             100% { transform: translateX(-33.333%); }
           }
-          .mobile-search-wrap { width: 100%; padding: 0 4px; }
+
+          /* SEARCH */
+          .mobile-search-wrap {
+            width: 100%;
+            padding: 0 4px;
+          }
           .mobile-search-input {
             width: 100%;
-            padding: 12px 14px;
+            padding: 14px 16px;
             background: #0a0e15;
             border: 1px solid #232a36;
-            border-radius: 8px;
+            border-radius: 10px;
             color: #e6edf5;
-            font-size: 13px;
+            font-size: 14px;
           }
-          .mobile-search-input:focus { outline: none; border-color: #6c9bd2; }
-          .mobile-fees { display: flex; align-items: center; justify-content: center; padding: 10px 20px; }
-          .mobile-fees-glow {
-            padding: 8px 24px;
-            background: linear-gradient(135deg, rgba(111, 207, 151, 0.15), rgba(108, 155, 210, 0.15));
-            border: 1px solid #6fcf97;
-            border-radius: 20px;
-            animation: feesPulse 1.5s ease-in-out infinite;
-          }
-          .mobile-fees-text { font-size: 14px; font-weight: 900; color: #6fcf97; letter-spacing: 2px; text-shadow: 0 0 8px rgba(111, 207, 151, 0.5); }
-          @keyframes feesPulse {
-            0%, 100% { transform: scale(1); box-shadow: 0 0 12px rgba(111, 207, 151, 0.3); }
-            50% { transform: scale(1.05); box-shadow: 0 0 20px rgba(111, 207, 151, 0.6); }
-          }
+          .mobile-search-input:focus { outline: none; border-color: #6c9bd2; box-shadow: 0 0 0 2px rgba(108, 155, 210, 0.15); }
 
-          /* MOBILE: single column, in this exact order: list → chart → swap+pool+orderbook */
-          .token-info-body {
+          /* TOKEN LIST */
+          .mobile-token-list {
+            width: 100%;
             display: flex;
             flex-direction: column;
-            gap: 12px;
-            padding: 12px;
+            gap: 8px;
+            max-height: 50vh;
+            overflow-y: auto;
+            padding: 0 4px;
           }
-          .col-left { order: 1; max-height: 300px; }
-          .col-center { order: 2; }
-          .col-right { order: 3; overflow-y: visible; }
-          .chart-iframe { min-height: 350px; }
-        }
+          .mobile-list-empty {
+            text-align: center;
+            padding: 40px 16px;
+            color: #5a6e8a;
+            font-size: 13px;
+            letter-spacing: 1px;
+          }
+          .mobile-token-row {
+            display: grid;
+            grid-template-columns: 22px 32px 1fr auto;
+            gap: 10px;
+            align-items: center;
+            padding: 12px;
+            background: rgba(12, 17, 26, 0.9);
+            border: 1px solid #232a36;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.2s;
+          }
+          .mobile-token-row:hover { border-color: #6c9bd2; }
+          .mobile-token-row.active {
+            background: rgba(108, 155, 210, 0.15);
+            border-color: #6c9bd2;
+          }
+          .mobile-token-rank {
+            font-size: 12px;
+            font-weight: 700;
+            color: #6c9bd2;
+            text-align: center;
+          }
+          .mobile-token-logo, .mobile-token-logo-placeholder {
+            width: 32px; height: 32px; border-radius: 50%; object-fit: cover; flex-shrink: 0;
+          }
+          .mobile-token-logo-placeholder {
+            background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%);
+            display: flex; align-items: center; justify-content: center;
+            color: white; font-weight: 700; font-size: 11px;
+          }
+          .mobile-token-text { min-width: 0; }
+          .mobile-token-name {
+            font-size: 13px; font-weight: 600; color: #e6edf5;
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+          }
+          .mobile-token-symbol { font-size: 11px; color: #8e9bae; }
+          .mobile-token-right { text-align: right; flex-shrink: 0; }
+          .mobile-token-price {
+            font-size: 12px; font-weight: 600; color: #e6edf5;
+            font-variant-numeric: tabular-nums;
+          }
+          .mobile-token-change {
+            font-size: 10px; font-weight: 600;
+            font-variant-numeric: tabular-nums;
+          }
+          .mobile-token-change.positive { color: #2ecc71; }
+          .mobile-token-change.negative { color: #e74c3c; }
 
-        @media (max-width: 600px) {
-          .header-price-wrap { text-align: left; }
-          .header-price { font-size: 18px; }
+          /* PULSING 0 FEES */
+          .mobile-fees {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 8px 20px 20px;
+            width: 100%;
+          }
+          .mobile-fees-glow {
+            padding: 12px 32px;
+            background: linear-gradient(135deg, rgba(111, 207, 151, 0.15), rgba(108, 155, 210, 0.15));
+            border: 2px solid #6fcf97;
+            border-radius: 24px;
+            animation: feesPulse 1.5s ease-in-out infinite;
+          }
+          .mobile-fees-text {
+            font-size: 18px;
+            font-weight: 900;
+            color: #6fcf97;
+            letter-spacing: 2px;
+            text-shadow: 0 0 10px rgba(111, 207, 151, 0.6);
+          }
+          @keyframes feesPulse {
+            0%, 100% { transform: scale(1); box-shadow: 0 0 14px rgba(111, 207, 151, 0.3); }
+            50% { transform: scale(1.05); box-shadow: 0 0 24px rgba(111, 207, 151, 0.7); }
+          }
         }
       `}</style>
     </div>
