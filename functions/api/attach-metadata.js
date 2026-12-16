@@ -15,13 +15,20 @@ import {
 } from "@metaplex-foundation/umi";
 import { createUmi } from "@metaplex-foundation/umi-bundle-defaults";
 
-const RPC_BY_NETWORK = {
+const DEFAULT_RPC_BY_NETWORK = {
   devnet: "https://api.devnet.solana.com",
   mainnet: "https://api.mainnet-beta.solana.com",
   "mainnet-beta": "https://api.mainnet-beta.solana.com",
 };
 
-export async function onRequestPost({ request }) {
+function resolveRpc(network, env) {
+  if (network === "mainnet" || network === "mainnet-beta") {
+    return env?.SOLANA_MAINNET_RPC_URL || DEFAULT_RPC_BY_NETWORK["mainnet-beta"];
+  }
+  return env?.SOLANA_DEVNET_RPC_URL || DEFAULT_RPC_BY_NETWORK.devnet;
+}
+
+export async function onRequestPost({ request, env }) {
   try {
     const body = await request.json();
     const { mint, name, symbol, uri, authority, network } = body;
@@ -30,7 +37,7 @@ export async function onRequestPost({ request }) {
       return json({ error: "Missing required fields: mint, name, symbol, uri, authority" }, 400);
     }
 
-    const rpc = RPC_BY_NETWORK[network || "devnet"] || RPC_BY_NETWORK.devnet;
+    const rpc = resolveRpc(network || "devnet", env);
     const umi = createUmi(rpc).use(mplTokenMetadata());
 
     const authorityPk = publicKey(authority);
