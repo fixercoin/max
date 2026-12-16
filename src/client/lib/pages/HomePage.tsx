@@ -16,7 +16,7 @@ const HomePage: React.FC = () => {
           <h1 className="home-title">
             MAX <span className="home-title-accent"></span>
           </h1>
-          <p className="home-subtitle">
+          <p className="home-subtitle" uppercase>
             Launch tokens on Solana in one click. Deploy a mint, attach
             Metaplex metadata, and create a liquidity pool with initial
             liquidity — all in a single flow. Zero platform fees.
@@ -65,13 +65,13 @@ const HomePage: React.FC = () => {
           <div className="home-feature-card">
             <div className="home-feature-icon"></div>
             <div className="home-feature-title">SPL TOKEN MINT</div>
-            <div className="home-feature-text">
+            <div className="home-feature-text" uppercase>
               Deploy a standard SPL token with custom name, symbol, decimals,
               and supply. Mint authority goes to your wallet.
             </div>
           </div>
 
-          <div className="home-feature-card">
+          <div className="home-feature-card" uppercase>
             <div className="home-feature-icon"></div>
             <div className="home-feature-title">METADATA + LOGO</div>
             <div className="home-feature-text">
@@ -81,7 +81,7 @@ const HomePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="home-feature-card">
+          <div className="home-feature-card"uppercase>
             <div className="home-feature-icon"></div>
             <div className="home-feature-title">AUTO POOL + LIQUIDITY</div>
             <div className="home-feature-text">
@@ -91,7 +91,7 @@ const HomePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="home-feature-card">
+          <div className="home-feature-card" uppercase>
             <div className="home-feature-icon"></div>
             <div className="home-feature-title">BONDING CURVE</div>
             <div className="home-feature-text">
@@ -101,7 +101,7 @@ const HomePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="home-feature-card">
+          <div className="home-feature-card" uppercase>
             <div className="home-feature-icon"></div>
             <div className="home-feature-title">SWAP</div>
             <div className="home-feature-text">
@@ -110,7 +110,7 @@ const HomePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="home-feature-card">
+          <div className="home-feature-card" uppercase>
             <div className="home-feature-icon"></div>
             <div className="home-feature-title">LIVE CHART</div>
             <div className="home-feature-text">
@@ -130,7 +130,7 @@ const HomePage: React.FC = () => {
             <div className="home-step-number">1</div>
             <div className="home-step-body">
               <div className="home-step-title">CONNECT WALLET</div>
-              <div className="home-step-text">
+              <div className="home-step-text" uppercase>
                 Click the profile icon in the header and connect Phantom,
                 Solflare, or Fixorium Wallet.
               </div>
@@ -140,7 +140,7 @@ const HomePage: React.FC = () => {
             <div className="home-step-number">2</div>
             <div className="home-step-body">
               <div className="home-step-title">CREATE TOKEN</div>
-              <div className="home-step-text">
+              <div className="home-step-text" uppercase>
                 Enter name, symbol, decimals, supply, upload a logo, and set
                 the initial SOL liquidity.
               </div>
@@ -150,7 +150,7 @@ const HomePage: React.FC = () => {
             <div className="home-step-number">3</div>
             <div className="home-step-body">
               <div className="home-step-title">DEPLOY</div>
-              <div className="home-step-text">
+              <div className="home-step-text" uppercase>
                 One signature flow: deploy the mint, attach metadata, and
                 create the pool with initial liquidity.
               </div>
@@ -160,7 +160,7 @@ const HomePage: React.FC = () => {
             <div className="home-step-number">4</div>
             <div className="home-step-body">
               <div className="home-step-title">OPEN MARKET</div>
-              <div className="home-step-text">
+              <div className="home-step-text" uppercase>
                 Your token appears on the Market page — trade it, view its
                 chart, and monitor its bonding curve.
               </div>
@@ -172,7 +172,7 @@ const HomePage: React.FC = () => {
       {/* CTA */}
       <section className="home-final-cta">
         <h2 className="home-final-title">READY TO LAUNCH YOUR TOKEN?</h2>
-        <p className="home-final-text">
+        <p className="home-final-text" uppercase>
           Deploy an SPL token with metadata and liquidity in under a minute.
         </p>
         <button
