@@ -16,10 +16,10 @@ const HomePage: React.FC = () => {
           <h1 className="home-title">
             MAX <span className="home-title-accent"></span>
           </h1>
-          <p className="home-subtitle" uppercase>
-            Launch tokens on Solana in one click. Deploy a mint, attach
-            Metaplex metadata, and create a liquidity pool with initial
-            liquidity — all in a single flow. Zero platform fees.
+          <p className="home-subtitle">
+            LAUNCH TOKENS ON SOLANA IN ONE CLICK. DEPLOY A MINT, ATTACH
+            METAPLEX METADATA, AND CREATE A LIQUIDITY POOL WITH INITIAL
+            LIQUIDITY — ALL IN A SINGLE FLOW. ZERO PLATFORM FEES.
           </p>
           <div className="home-cta-row">
             <button
@@ -65,58 +65,58 @@ const HomePage: React.FC = () => {
           <div className="home-feature-card">
             <div className="home-feature-icon"></div>
             <div className="home-feature-title">SPL TOKEN MINT</div>
-            <div className="home-feature-text" uppercase>
-              Deploy a standard SPL token with custom name, symbol, decimals,
-              and supply. Mint authority goes to your wallet.
+            <div className="home-feature-text">
+              DEPLOY A STANDARD SPL TOKEN WITH CUSTOM NAME, SYMBOL, DECIMALS,
+              AND SUPPLY. MINT AUTHORITY GOES TO YOUR WALLET.
             </div>
           </div>
 
-          <div className="home-feature-card" uppercase>
+          <div className="home-feature-card">
             <div className="home-feature-icon"></div>
             <div className="home-feature-title">METADATA + LOGO</div>
             <div className="home-feature-text">
-              Upload a logo and banner to IPFS. Metaplex metadata is attached
-              automatically so wallets and explorers show the token name and
-              logo.
+              UPLOAD A LOGO AND BANNER TO IPFS. METAPLEX METADATA IS ATTACHED
+              AUTOMATICALLY SO WALLETS AND EXPLORERS SHOW THE TOKEN NAME AND
+              LOGO.
             </div>
           </div>
 
-          <div className="home-feature-card"uppercase>
+          <div className="home-feature-card">
             <div className="home-feature-icon"></div>
             <div className="home-feature-title">AUTO POOL + LIQUIDITY</div>
             <div className="home-feature-text">
-              A token/SOL pool is created automatically with your initial
-              liquidity. No separate pool creation step — no need to wrap SOL
-              manually.
+              A TOKEN/SOL POOL IS CREATED AUTOMATICALLY WITH YOUR INITIAL
+              LIQUIDITY. NO SEPARATE POOL CREATION STEP — NO NEED TO WRAP SOL
+              MANUALLY.
             </div>
           </div>
 
-          <div className="home-feature-card" uppercase>
+          <div className="home-feature-card">
             <div className="home-feature-icon"></div>
             <div className="home-feature-title">BONDING CURVE</div>
             <div className="home-feature-text">
-              Track your pool's progress toward graduation. The bonding curve
-              panel shows min, current, and max SOL reserves with a live
-              progress bar.
+              TRACK YOUR POOL'S PROGRESS TOWARD GRADUATION. THE BONDING CURVE
+              PANEL SHOWS MIN, CURRENT, AND MAX SOL RESERVES WITH A LIVE
+              PROGRESS BAR.
             </div>
           </div>
 
-          <div className="home-feature-card" uppercase>
+          <div className="home-feature-card">
             <div className="home-feature-icon"></div>
             <div className="home-feature-title">SWAP</div>
             <div className="home-feature-text">
-              Trade your token against SOL on the MAX DEX program. Buy and sell
-              with one click — pool reserves and balance update automatically.
+              TRADE YOUR TOKEN AGAINST SOL ON THE MAX DEX PROGRAM. BUY AND SELL
+              WITH ONE CLICK — POOL RESERVES AND BALANCE UPDATE AUTOMATICALLY.
             </div>
           </div>
 
-          <div className="home-feature-card" uppercase>
+          <div className="home-feature-card">
             <div className="home-feature-icon"></div>
             <div className="home-feature-title">LIVE CHART</div>
             <div className="home-feature-text">
-              Each token gets a live Birdeye chart, order book with recent
-              trades, and a details page with holders, pool reserves, and
-              transaction history.
+              EACH TOKEN GETS A LIVE BIRDEYE CHART, ORDER BOOK WITH RECENT
+              TRADES, AND A DETAILS PAGE WITH HOLDERS, POOL RESERVES, AND
+              TRANSACTION HISTORY.
             </div>
           </div>
         </div>
@@ -130,9 +130,9 @@ const HomePage: React.FC = () => {
             <div className="home-step-number">1</div>
             <div className="home-step-body">
               <div className="home-step-title">CONNECT WALLET</div>
-              <div className="home-step-text" uppercase>
-                Click the profile icon in the header and connect Phantom,
-                Solflare, or Fixorium Wallet.
+              <div className="home-step-text">
+                CLICK THE PROFILE ICON IN THE HEADER AND CONNECT PHANTOM,
+                SOLFLARE, OR FIXORIUM WALLET.
               </div>
             </div>
           </div>
@@ -140,9 +140,9 @@ const HomePage: React.FC = () => {
             <div className="home-step-number">2</div>
             <div className="home-step-body">
               <div className="home-step-title">CREATE TOKEN</div>
-              <div className="home-step-text" uppercase>
-                Enter name, symbol, decimals, supply, upload a logo, and set
-                the initial SOL liquidity.
+              <div className="home-step-text">
+                ENTER NAME, SYMBOL, DECIMALS, SUPPLY, UPLOAD A LOGO, AND SET
+                THE INITIAL SOL LIQUIDITY.
               </div>
             </div>
           </div>
@@ -150,9 +150,9 @@ const HomePage: React.FC = () => {
             <div className="home-step-number">3</div>
             <div className="home-step-body">
               <div className="home-step-title">DEPLOY</div>
-              <div className="home-step-text" uppercase>
-                One signature flow: deploy the mint, attach metadata, and
-                create the pool with initial liquidity.
+              <div className="home-step-text">
+                ONE SIGNATURE FLOW: DEPLOY THE MINT, ATTACH METADATA, AND
+                CREATE THE POOL WITH INITIAL LIQUIDITY.
               </div>
             </div>
           </div>
@@ -160,9 +160,9 @@ const HomePage: React.FC = () => {
             <div className="home-step-number">4</div>
             <div className="home-step-body">
               <div className="home-step-title">OPEN MARKET</div>
-              <div className="home-step-text" uppercase>
-                Your token appears on the Market page — trade it, view its
-                chart, and monitor its bonding curve.
+              <div className="home-step-text">
+                YOUR TOKEN APPEARS ON THE MARKET PAGE — TRADE IT, VIEW ITS
+                CHART, AND MONITOR ITS BONDING CURVE.
               </div>
             </div>
           </div>
@@ -172,8 +172,8 @@ const HomePage: React.FC = () => {
       {/* CTA */}
       <section className="home-final-cta">
         <h2 className="home-final-title">READY TO LAUNCH YOUR TOKEN?</h2>
-        <p className="home-final-text" uppercase>
-          Deploy an SPL token with metadata and liquidity in under a minute.
+        <p className="home-final-text">
+          DEPLOY AN SPL TOKEN WITH METADATA AND LIQUIDITY IN UNDER A MINUTE.
         </p>
         <button
           className="home-cta-primary"
@@ -233,6 +233,7 @@ const HomePage: React.FC = () => {
           color: #8e9bae;
           margin: 0;
           max-width: 560px;
+          text-transform: uppercase;
         }
         .home-cta-row {
           display: flex;
@@ -352,6 +353,7 @@ const HomePage: React.FC = () => {
           font-size: 12px;
           color: #8e9bae;
           line-height: 1.6;
+          text-transform: uppercase;
         }
 
         /* STEPS */
@@ -403,6 +405,7 @@ const HomePage: React.FC = () => {
           font-size: 12px;
           color: #8e9bae;
           line-height: 1.6;
+          text-transform: uppercase;
         }
 
         /* FINAL CTA */
@@ -427,6 +430,7 @@ const HomePage: React.FC = () => {
           font-size: 13px;
           color: #8e9bae;
           margin: 0;
+          text-transform: uppercase;
         }
 
         /* MOBILE */
