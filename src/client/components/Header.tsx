@@ -677,14 +677,14 @@ const Header: React.FC = () => {
     console.log('🔌 Disconnected');
   };
 
-  // Short wallet address for display
+  // Short wallet address — used only inside the profile dialog
   const formatAddress = (address: string): string => {
     if (!address) return '';
     if (address.length <= 10) return address;
     return `${address.slice(0, 4)}...${address.slice(-4)}`;
   };
 
-  // Navigate to TokenInfo with the clicked token selected
+  // Token row click → open TokenInfo with that token selected
   const handleTokenClick = (mint: string) => {
     setSelectedTokenForDetails(mint);
     setCurrentPage('tokens');
@@ -771,6 +771,7 @@ const Header: React.FC = () => {
         </nav>
 
         <div className="profile-section">
+          {/* Profile icon only — short address moved to dialog */}
           <button
             className={`profile-btn ${wallet ? 'connected' : ''}`}
             onClick={() => setShowProfileDialog(!showProfileDialog)}
@@ -780,12 +781,7 @@ const Header: React.FC = () => {
               <circle cx="12" cy="8" r="4"></circle>
               <path d="M4 21v-1a8 8 0 0 1 8-8 8 8 0 0 1 8 8v1"></path>
             </svg>
-            {wallet && (
-              <>
-                <span className="profile-dot" />
-                <span className="profile-short-addr">{formatAddress(wallet.publicKey)}</span>
-              </>
-            )}
+            {wallet && <span className="profile-dot" />}
           </button>
 
           {showProfileDialog && (
@@ -825,6 +821,7 @@ const Header: React.FC = () => {
 
                 {wallet && (
                   <div className="profile-dialog-content connected">
+                    {/* SHORT WALLET ADDRESS — only here in the dialog */}
                     <div className="profile-wallet-card">
                       <div className="profile-wallet-label">CONNECTED WALLET</div>
                       <div className="profile-wallet-address">
@@ -908,30 +905,21 @@ const Header: React.FC = () => {
 
         .profile-btn {
           position: relative;
-          min-width: 40px;
+          width: 40px;
           height: 40px;
           display: flex;
           align-items: center;
           justify-content: center;
-          gap: 6px;
-          padding: 0 10px;
           background: rgba(108, 155, 210, 0.1);
           border: 1px solid #232a36;
-          border-radius: 20px;
+          border-radius: 50%;
           color: #8e9bae;
           cursor: pointer;
           transition: all 0.2s;
         }
         .profile-btn:hover { border-color: #6c9bd2; color: #6c9bd2; }
         .profile-btn.connected { border-color: #6fcf97; color: #6fcf97; }
-        .profile-icon { width: 20px; height: 20px; flex-shrink: 0; }
-        .profile-short-addr {
-          font-size: 11px;
-          font-weight: 700;
-          font-family: 'Courier New', monospace;
-          letter-spacing: 0.5px;
-          color: #6fcf97;
-        }
+        .profile-icon { width: 20px; height: 20px; }
         .profile-dot {
           position: absolute;
           top: 4px;
@@ -1057,9 +1045,10 @@ const Header: React.FC = () => {
         }
         .profile-wallet-address {
           font-family: 'Courier New', monospace;
-          font-size: 14px;
+          font-size: 16px;
           font-weight: 700;
           color: #e6edf5;
+          letter-spacing: 1px;
           padding-right: 50px;
         }
         .profile-copy-btn {
