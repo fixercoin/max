@@ -165,16 +165,23 @@ const TokenInfo: React.FC = () => {
 
   const tokenDecimals = selectedToken?.decimals ?? 6;
 
+  // 24h Vol in SOL and USDT from pool reserves (approximation)
+  const volSOL = useMemo(() => {
+    if (!solPool) return 0;
+    const isTokenA = solPool.tokenA === selectedTokenForDetails;
+    const solReserve = Number(isTokenA ? solPool.reserveB : solPool.reserveA) / 1e9;
+    return solReserve;
+  }, [solPool, selectedTokenForDetails]);
+
+  const volUSDT = selectedPrice.volume24h > 0
+    ? selectedPrice.volume24h
+    : volSOL * solPriceUsd;
+
   // ---- Bonding curve ----
   const BONDING_CURVE_MIN_SOL = 1;
   const BONDING_CURVE_MAX_SOL = 85;
 
-  const currentSolReserve = useMemo(() => {
-    if (!solPool || !selectedTokenForDetails) return 0;
-    const isTokenA = solPool.tokenA === selectedTokenForDetails;
-    const reserveSol = Number(isTokenA ? solPool.reserveB : solPool.reserveA) || 0;
-    return reserveSol / 1e9;
-  }, [solPool, selectedTokenForDetails]);
+  const currentSolReserve = volSOL;
 
   const curveProgress = useMemo(() => {
     if (currentSolReserve <= 0) return 0;
@@ -336,6 +343,14 @@ const TokenInfo: React.FC = () => {
     return `${c >= 0 ? '+' : ''}${c.toFixed(2)}%`;
   };
 
+  const formatLarge = (n: number): string => {
+    if (n <= 0) return '—';
+    if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
+    if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
+    if (n >= 1e3) return `${(n / 1e3).toFixed(2)}K`;
+    return n.toFixed(2);
+  };
+
   const shortAddress = (addr: string): string => {
     if (!addr || addr.length <= 12) return addr;
     return `${addr.slice(0, 4)}...${addr.slice(-4)}`;
@@ -350,15 +365,30 @@ const TokenInfo: React.FC = () => {
 
   const maxAmount = swapDirection === 'buy' ? solBalance ?? 0 : tokenBalance ?? 0;
 
+  const tokenSymbol = selectedToken?.symbol || '';
+  const quoteSymbol = 'USDT';
+
+  // Marquee content (desktop + mobile)
+  const marqueeItems = ranked.map(({ token, price, change24h, source }) => (
+    <span key={token.mint} className="marquee-item">
+      <span className="marquee-symbol">{token.symbol}</span>
+      <span className="marquee-price">{formatPrice(price)}</span>
+      <span className={`marquee-change ${change24h >= 0 ? 'positive' : 'negative'}`}>
+        {source === 'dexscreener'
+          ? formatChange(change24h)
+          : source === 'pool' ? 'AMM' : '—'}
+      </span>
+    </span>
+  ));
+
   return (
     <div className="token-info-page">
-      {/* MOBILE: marquee + search + token list */}
+      {/* MOBILE: token marquee + search + token list */}
       <div className="mobile-header">
         <div className="mobile-marquee">
           <div className="mobile-marquee-track">
-            <span>SWAP ANY TOKEN ON MAX DEX • ZERO FEES • SOLANA DEVNET • </span>
-            <span>SWAP ANY TOKEN ON MAX DEX • ZERO FEES • SOLANA DEVNET • </span>
-            <span>SWAP ANY TOKEN ON MAX DEX • ZERO FEES • SOLANA DEVNET • </span>
+            {marqueeItems}
+            {marqueeItems}
           </div>
         </div>
 
@@ -410,67 +440,96 @@ const TokenInfo: React.FC = () => {
         </div>
       </div>
 
-      {/* DESKTOP: full 3-column layout */}
+      {/* DESKTOP */}
       <div className="desktop-layout">
-        {/* DESKTOP TOKEN HEADER — all text 14px */}
+        {/* TOP TOKEN MARQUEE */}
+        <div className="desktop-marquee">
+          <div className="desktop-marquee-track">
+            {marqueeItems}
+            {marqueeItems}
+          </div>
+        </div>
+
+        {/* DESKTOP TOKEN HEADER — 12px all text */}
         <div className="token-info-header">
-          <div className="header-row">
-            {/* LEFT */}
-            <div className="header-left-group">
-              <div className="header-token-identity">
-                {selectedToken?.logo ? (
-                  <img src={selectedToken.logo} alt={selectedToken.symbol} className="header-logo" />
-                ) : (
-                  <div className="header-logo-placeholder">
-                    {selectedToken?.symbol?.substring(0, 2) || '?'}
-                  </div>
-                )}
-                <div className="header-token-text">
-                  <div className="header-token-symbol">{selectedToken?.symbol || '—'}</div>
-                  <div className="header-token-name">{selectedToken?.name || 'Select token'}</div>
+          <div className="header-top-row">
+            {/* LEFT: logo + symbol + live price + change */}
+            <div className="header-identity-group">
+              {selectedToken?.logo ? (
+                <img src={selectedToken.logo} alt={selectedToken.symbol} className="header-logo" />
+              ) : (
+                <div className="header-logo-placeholder">
+                  {selectedToken?.symbol?.substring(0, 2) || '?'}
                 </div>
+              )}
+              <div className="header-symbol-wrap">
+                <div className="header-symbol">
+                  {tokenSymbol}{quoteSymbol}
+                </div>
+                <div className="header-name">{selectedToken?.name || 'Select token'}</div>
               </div>
-
-              <div className="header-price-stack">
-                <div className="header-price-line">
-                  <span className="header-price">{formatPrice(selectedPrice.price)}</span>
-                  <span className={`header-change ${selectedPrice.change24h >= 0 ? 'positive' : 'negative'}`}>
-                    {selectedPrice.source === 'pool'
-                      ? 'AMM SPOT'
-                      : selectedPrice.source === 'dexscreener'
-                        ? `${formatChange(selectedPrice.change24h)} 24h`
-                        : 'NO PRICE DATA'}
-                  </span>
-                </div>
-
-                {selectedToken && (
-                  <div className="header-contract-line">
-                    <span className="contract-address">
-                      {shortAddress(selectedToken.mint)}
-                    </span>
-                    <button
-                      className="contract-copy-btn"
-                      onClick={handleCopyAddress}
-                      title={`Copy full address: ${selectedToken.mint}`}
-                    >
-                      {copiedAddress ? 'COPIED' : 'COPY'}
-                    </button>
-                  </div>
-                )}
+              <div className="header-price-group">
+                <span className="header-price">{formatPrice(selectedPrice.price)}</span>
+                <span className={`header-change ${selectedPrice.change24h >= 0 ? 'positive' : 'negative'}`}>
+                  {selectedPrice.source === 'pool'
+                    ? 'AMM SPOT'
+                    : selectedPrice.source === 'dexscreener'
+                      ? formatChange(selectedPrice.change24h)
+                      : 'NO PRICE DATA'}
+                </span>
               </div>
             </div>
 
-            {/* RIGHT */}
-            <div className="header-right-group">
-              <div className="header-high-low">
-                <div className="high-low-item">
-                  <span className="high-low-label">24H HIGH</span>
-                  <span className="high-low-value">{formatPrice(high24h)}</span>
-                </div>
-                <div className="high-low-item">
-                  <span className="high-low-label">24H LOW</span>
-                  <span className="high-low-value">{formatPrice(low24h)}</span>
-                </div>
+            {/* RIGHT: contract address + copy */}
+            {selectedToken && (
+              <div className="header-contract-group">
+                <span className="contract-label">CONTRACT</span>
+                <span className="contract-address">{shortAddress(selectedToken.mint)}</span>
+                <button
+                  className="contract-copy-btn"
+                  onClick={handleCopyAddress}
+                  title={`Copy full address: ${selectedToken.mint}`}
+                >
+                  {copiedAddress ? 'COPIED' : 'COPY'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* 24H STATS STRIP */}
+          <div className="header-stats-row">
+            <div className="stat-block">
+              <div className="stat-label">24h Chg</div>
+              <div className={`stat-value ${change >= 0 ? 'positive' : 'negative'}`}>
+                {formatChange(change)}
+              </div>
+            </div>
+            <div className="stat-block">
+              <div className="stat-label">24h High</div>
+              <div className="stat-value">{formatPrice(high24h)}</div>
+            </div>
+            <div className="stat-block">
+              <div className="stat-label">24h Low</div>
+              <div className="stat-value">{formatPrice(low24h)}</div>
+            </div>
+            <div className="stat-block">
+              <div className="stat-label">24h Vol(SOL)</div>
+              <div className="stat-value">{formatLarge(volSOL)}</div>
+            </div>
+            <div className="stat-block">
+              <div className="stat-label">24h Vol(USDT)</div>
+              <div className="stat-value">{formatLarge(volUSDT)}</div>
+            </div>
+            <div className="stat-block">
+              <div className="stat-label">Networks</div>
+              <div className="stat-value">Solana</div>
+            </div>
+            <div className="stat-block stat-block-tags">
+              <div className="stat-label">Token Tags</div>
+              <div className="stat-tags">
+                <span className="stat-tag">Layer 1</span>
+                <span className="stat-tag">High Performance</span>
+                <span className="stat-tag hot">Hot</span>
               </div>
             </div>
           </div>
@@ -534,7 +593,7 @@ const TokenInfo: React.FC = () => {
           <div className="col-center">
             <div className="chart-header">
               <span>CHART</span>
-              {selectedToken && <span className="chart-pair">{selectedToken.symbol}/USDT</span>}
+              {selectedToken && <span className="chart-pair">{tokenSymbol}/USDT</span>}
             </div>
             <div className="chart-wrapper">
               {selectedTokenForDetails ? (
@@ -572,23 +631,22 @@ const TokenInfo: React.FC = () => {
 
                 <div className="amount-label-row">
                   <span className="amount-label">
-                    {swapDirection === 'buy' ? 'SOL AMOUNT' : `${selectedToken?.symbol || 'TOKEN'} AMOUNT`}
+                    {swapDirection === 'buy' ? 'SOL AMOUNT' : `${tokenSymbol || 'TOKEN'} AMOUNT`}
                   </span>
                 </div>
 
-                {/* flat input — no card wrapper */}
                 <div className="amount-input-line">
                   <input
                     type="number"
                     className="amount-input-flat"
-                    placeholder={swapDirection === 'buy' ? 'Enter SOL amount' : `Enter ${selectedToken?.symbol} amount`}
+                    placeholder={swapDirection === 'buy' ? 'Enter SOL amount' : `Enter ${tokenSymbol} amount`}
                     value={swapAmount}
                     onChange={(e) => setSwapAmount(e.target.value)}
                     min="0"
                     step="any"
                   />
                   <span className="input-currency-inline">
-                    {swapDirection === 'buy' ? 'SOL' : selectedToken?.symbol || ''}
+                    {swapDirection === 'buy' ? 'SOL' : tokenSymbol}
                   </span>
                 </div>
 
@@ -601,7 +659,7 @@ const TokenInfo: React.FC = () => {
                             swapDirection === 'buy'
                               ? (solBalance ?? 0).toFixed(2)
                               : (tokenBalance ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })
-                          } ${swapDirection === 'buy' ? 'SOL' : selectedToken?.symbol || ''}`}
+                          } ${swapDirection === 'buy' ? 'SOL' : tokenSymbol}`}
                     </span>
                     <button
                       type="button"
@@ -627,8 +685,8 @@ const TokenInfo: React.FC = () => {
                   {isSwapping
                     ? 'PROCESSING...'
                     : swapDirection === 'buy'
-                      ? `BUY ${selectedToken?.symbol || ''}`
-                      : `SELL ${selectedToken?.symbol || ''}`}
+                      ? `BUY ${tokenSymbol}`
+                      : `SELL ${tokenSymbol}`}
                 </button>
                 {swapStatus && <div className="swap-status">{swapStatus}</div>}
                 {!solPool && selectedToken && (
@@ -714,34 +772,63 @@ const TokenInfo: React.FC = () => {
         .mobile-header { display: none; }
         .desktop-layout { display: flex; flex-direction: column; width: 100%; }
 
-        /* ---- DESKTOP TOKEN HEADER — all 14px ---- */
+        /* ---- TOKEN MARQUEE (desktop top + mobile top) ---- */
+        .desktop-marquee {
+          width: 100%;
+          overflow: hidden;
+          background: linear-gradient(90deg, rgba(108, 155, 210, 0.15), rgba(108, 155, 210, 0.05), rgba(108, 155, 210, 0.15));
+          border-bottom: 1px solid #232a36;
+          padding: 8px 0;
+        }
+        .desktop-marquee-track {
+          display: inline-flex;
+          white-space: nowrap;
+          animation: marquee 30s linear infinite;
+          font-size: 12px;
+          font-weight: 700;
+          letter-spacing: 1px;
+        }
+        @keyframes marquee {
+          0% { transform: translateX(0); }
+          100% { transform: translateX(-50%); }
+        }
+        .marquee-item {
+          display: inline-flex;
+          align-items: baseline;
+          gap: 8px;
+          padding: 0 24px;
+          border-right: 1px solid #232a36;
+        }
+        .marquee-symbol { color: #6c9bd2; font-weight: 800; }
+        .marquee-price { color: #e6edf5; font-variant-numeric: tabular-nums; }
+        .marquee-change.positive { color: #2ecc71; }
+        .marquee-change.negative { color: #e74c3c; }
+
+        /* ---- DESKTOP TOKEN HEADER — all 12px ---- */
         .token-info-header {
-          padding: 16px 20px;
+          padding: 14px 20px;
           background: rgba(12, 17, 26, 0.95);
           border-bottom: 1px solid #232a36;
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
         }
-        .header-row {
+
+        .header-top-row {
           display: flex;
           justify-content: space-between;
           align-items: center;
-          gap: 20px;
+          gap: 16px;
         }
-        .header-left-group {
-          display: flex;
-          align-items: center;
-          gap: 20px;
-          min-width: 0;
-          flex: 1;
-        }
-        .header-token-identity {
+        .header-identity-group {
           display: flex;
           align-items: center;
           gap: 12px;
-          flex-shrink: 0;
+          min-width: 0;
         }
         .header-logo, .header-logo-placeholder {
-          width: 44px;
-          height: 44px;
+          width: 36px;
+          height: 36px;
           border-radius: 50%;
           object-fit: cover;
           flex-shrink: 0;
@@ -753,62 +840,62 @@ const TokenInfo: React.FC = () => {
           justify-content: center;
           color: white;
           font-weight: 700;
-          font-size: 14px;
+          font-size: 12px;
         }
-        .header-token-text {
+        .header-symbol-wrap {
           display: flex;
           flex-direction: column;
-          gap: 2px;
+          gap: 1px;
           min-width: 0;
         }
-        .header-token-symbol {
-          font-size: 14px;
+        .header-symbol {
+          font-size: 12px;
           font-weight: 800;
           color: #e6edf5;
           letter-spacing: 1px;
         }
-        .header-token-name {
-          font-size: 14px;
+        .header-name {
+          font-size: 12px;
           color: #8e9bae;
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
         }
-
-        .header-price-stack {
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-          min-width: 0;
-        }
-        .header-price-line {
+        .header-price-group {
           display: flex;
           align-items: baseline;
           gap: 10px;
+          margin-left: 12px;
         }
         .header-price {
-          font-size: 14px;
+          font-size: 12px;
           font-weight: 800;
           color: #6fcf97;
           font-variant-numeric: tabular-nums;
         }
         .header-change {
-          font-size: 14px;
+          font-size: 12px;
           font-weight: 700;
-          letter-spacing: 0.5px;
         }
         .header-change.positive { color: #2ecc71; }
         .header-change.negative { color: #e74c3c; }
 
-        .header-contract-line {
+        .header-contract-group {
           display: flex;
           align-items: center;
           gap: 8px;
+          flex-shrink: 0;
+        }
+        .contract-label {
+          font-size: 12px;
+          font-weight: 700;
+          color: #8e9bae;
+          letter-spacing: 1px;
         }
         .contract-address {
           font-family: 'Courier New', monospace;
-          font-size: 14px;
-          color: #8e9bae;
+          font-size: 12px;
+          color: #e6edf5;
           letter-spacing: 0.5px;
         }
         .contract-copy-btn {
@@ -817,7 +904,7 @@ const TokenInfo: React.FC = () => {
           border: 1px solid #6c9bd2;
           border-radius: 4px;
           color: #6c9bd2;
-          font-size: 14px;
+          font-size: 12px;
           font-weight: 700;
           cursor: pointer;
           letter-spacing: 0.5px;
@@ -827,32 +914,53 @@ const TokenInfo: React.FC = () => {
           background: rgba(108, 155, 210, 0.3);
         }
 
-        .header-right-group {
-          flex-shrink: 0;
+        /* 24h stats strip */
+        .header-stats-row {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 20px;
+          align-items: flex-start;
         }
-        .header-high-low {
+        .stat-block {
           display: flex;
           flex-direction: column;
           gap: 4px;
-          text-align: right;
+          min-width: 80px;
         }
-        .high-low-item {
-          display: flex;
-          align-items: baseline;
-          gap: 8px;
-          justify-content: flex-end;
-        }
-        .high-low-label {
-          font-size: 14px;
+        .stat-label {
+          font-size: 12px;
           font-weight: 700;
           color: #8e9bae;
-          letter-spacing: 1px;
+          letter-spacing: 0.5px;
         }
-        .high-low-value {
-          font-size: 14px;
+        .stat-value {
+          font-size: 12px;
           font-weight: 700;
           color: #e6edf5;
           font-variant-numeric: tabular-nums;
+        }
+        .stat-value.positive { color: #2ecc71; }
+        .stat-value.negative { color: #e74c3c; }
+        .stat-block-tags { min-width: 200px; }
+        .stat-tags {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+        }
+        .stat-tag {
+          padding: 2px 8px;
+          background: rgba(108, 155, 210, 0.1);
+          border: 1px solid rgba(108, 155, 210, 0.3);
+          border-radius: 4px;
+          font-size: 12px;
+          font-weight: 600;
+          color: #6c9bd2;
+          letter-spacing: 0.5px;
+        }
+        .stat-tag.hot {
+          background: rgba(243, 156, 18, 0.15);
+          border-color: #f39c12;
+          color: #f39c12;
         }
 
         /* ---- Body ---- */
@@ -901,7 +1009,6 @@ const TokenInfo: React.FC = () => {
         .amount-label-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
         .amount-label { font-size: 11px; font-weight: 700; color: #8e9bae; letter-spacing: 1px; }
 
-        /* FLAT amount input — no card wrapper */
         .amount-input-line {
           display: flex;
           align-items: center;
@@ -992,16 +1099,10 @@ const TokenInfo: React.FC = () => {
           .mobile-marquee-track {
             display: inline-flex;
             white-space: nowrap;
-            animation: marquee 20s linear infinite;
+            animation: marquee 30s linear infinite;
             font-size: 12px;
             font-weight: 700;
-            color: #6c9bd2;
             letter-spacing: 1px;
-          }
-          .mobile-marquee-track span { padding-right: 40px; }
-          @keyframes marquee {
-            0% { transform: translateX(0); }
-            100% { transform: translateX(-33.333%); }
           }
 
           .mobile-search-wrap { width: 100%; padding: 0 4px; }
