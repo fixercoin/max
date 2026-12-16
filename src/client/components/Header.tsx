@@ -422,15 +422,15 @@ const Header: React.FC = () => {
       if (event.origin !== FIXORIUM_WALLET_URL && event.origin !== window.location.origin) {
         return;
       }
-      
+
       try {
         const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
         console.log('📩 Wallet message received in Header:', data);
-        
+
         if (data.type === 'CONNECTION_APPROVED' || data.type === 'WALLET_CONNECTED') {
           const publicKey = data.payload?.publicKey || data.publicKey;
           console.log('✅ Connection approved! Public Key:', publicKey);
-          
+
           if (publicKey) {
             const walletInfo: WalletInfo = {
               publicKey: publicKey,
@@ -440,16 +440,16 @@ const Header: React.FC = () => {
             setWallet(walletInfo);
             setWalletStatus(`${publicKey.slice(0, 28)}...`);
             setIsConnecting(false);
-            
+
             localStorage.setItem('fixorium_connection', JSON.stringify({
               publicKey: publicKey,
               connectedAt: Date.now()
             }));
-            
+
             console.log('✅ Connected to Fixorium Wallet:', publicKey);
           }
         }
-        
+
         if (data.type === 'CONNECTION_REJECTED') {
           console.log('❌ Connection rejected');
           setWalletStatus('Connection rejected');
@@ -461,7 +461,7 @@ const Header: React.FC = () => {
     };
 
     window.addEventListener('message', handleMessage);
-    
+
     // Also check for URL callback params (fallback)
     const params = new URLSearchParams(window.location.search);
     const requestId = params.get('requestId');
@@ -469,7 +469,7 @@ const Header: React.FC = () => {
     const success = params.get('success') === 'true';
     const connected = params.get('connected') === 'true';
     const publicKey = params.get('publicKey');
-    
+
     if (requestId && (success || connected) && publicKey) {
       console.log('📥 URL callback detected!', { requestId, publicKey });
       localStorage.setItem('fixorium_connection', JSON.stringify({
@@ -477,7 +477,7 @@ const Header: React.FC = () => {
         signature: signature,
         connectedAt: Date.now()
       }));
-      
+
       const walletInfo: WalletInfo = {
         publicKey: publicKey,
         provider: fixoriumWallet,
@@ -486,11 +486,10 @@ const Header: React.FC = () => {
       setWallet(walletInfo);
       setWalletStatus(`${publicKey.slice(0, 28)}...`);
       setIsConnecting(false);
-      
-      // Clean URL
+
       window.history.replaceState({}, '', window.location.pathname);
     }
-    
+
     return () => window.removeEventListener('message', handleMessage);
   }, [setWallet]);
 
@@ -518,22 +517,22 @@ const Header: React.FC = () => {
     try {
       if (name === 'fixorium') {
         const connection = await fixoriumWallet.connect();
-        
+
         const walletInfo: WalletInfo = {
           publicKey: connection.publicKey,
           provider: fixoriumWallet,
           isConnected: true
         };
-        
+
         setWallet(walletInfo);
         setWalletStatus(`${connection.publicKey.slice(0, 28)}...`);
         setIsConnecting(false);
-        
+
         localStorage.setItem('fixorium_connection', JSON.stringify({
           publicKey: connection.publicKey,
           connectedAt: Date.now()
         }));
-        
+
         console.log('✅ Connected to Fixorium Wallet:', connection.publicKey);
         return;
       }
@@ -606,12 +605,12 @@ const Header: React.FC = () => {
     setWallet(null);
     setWalletStatus('');
     setIsConnecting(false);
-    
+
     if (window.walletWindow && !window.walletWindow.closed) {
       window.walletWindow.close();
       window.walletWindow = null;
     }
-    
+
     console.log('🔌 Disconnected');
   };
 
@@ -621,23 +620,30 @@ const Header: React.FC = () => {
     return `${address.slice(0, 28)}...`;
   };
 
-  const navItems = [
-    { id: 'deploy', label: 'Deploy Pool', icon: 'deploy' },
-    { id: 'pools', label: 'Liquidity', icon: 'pools' },
-    { id: 'swap', label: 'Swap Tokens', icon: 'swap' },
-    { id: 'tokens', label: 'My Tokens', icon: 'tokens' }
+  // Only deploy + tokens nav items now
+  const navItems: { id: PageType; label: string; icon: 'deploy' | 'tokens' }[] = [
+    { id: 'deploy', label: 'Deploy', icon: 'deploy' },
+    { id: 'tokens', label: 'Tokens', icon: 'tokens' }
   ];
 
-  const renderNavIcon = (iconType: string) => {
-    switch(iconType) {
+  const renderNavIcon = (iconType: 'deploy' | 'tokens') => {
+    switch (iconType) {
       case 'deploy':
-        return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>;
-      case 'pools':
-        return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2v20M2 12h20M7 7h10M7 17h10"></path></svg>;
-      case 'swap':
-        return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19"></line><polyline points="19 12 12 19 5 12"></polyline></svg>;
+        return (
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <rect x="3" y="3" width="7" height="7"></rect>
+            <rect x="14" y="3" width="7" height="7"></rect>
+            <rect x="14" y="14" width="7" height="7"></rect>
+            <rect x="3" y="14" width="7" height="7"></rect>
+          </svg>
+        );
       case 'tokens':
-        return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4M12 8h.01"></path></svg>;
+        return (
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M12 16v-4M12 8h.01"></path>
+          </svg>
+        );
       default:
         return null;
     }
@@ -672,18 +678,6 @@ const Header: React.FC = () => {
             Deploy
           </button>
           <button
-            className={`nav-btn ${currentPage === 'pools' ? 'active' : ''}`}
-            onClick={() => setCurrentPage('pools')}
-          >
-            Pools
-          </button>
-          <button
-            className={`nav-btn ${currentPage === 'swap' ? 'active' : ''}`}
-            onClick={() => setCurrentPage('swap')}
-          >
-            Swap
-          </button>
-          <button
             className={`nav-btn ${currentPage === 'tokens' ? 'active' : ''}`}
             onClick={() => setCurrentPage('tokens')}
           >
@@ -704,7 +698,6 @@ const Header: React.FC = () => {
                   DISCONNECT
                 </button>
               </div>
-              {/* ✓ Wallet Connected - REMOVED */}
             </>
           ) : (
             <>
@@ -760,7 +753,7 @@ const Header: React.FC = () => {
           <button
             key={item.id}
             className={`mobile-nav-item ${currentPage === item.id ? 'active' : ''}`}
-            onClick={() => setCurrentPage(item.id as PageType)}
+            onClick={() => setCurrentPage(item.id)}
           >
             <div className="mobile-nav-icon">{renderNavIcon(item.icon)}</div>
             <div className="mobile-nav-label">{item.label}</div>
