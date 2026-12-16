@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAppContext } from '../context/AppContext';
 import type { PageType } from '../../App';
+import { PublicKey } from '@solana/web3.js';
 
 declare global {
   interface Window {
@@ -15,6 +16,15 @@ interface WalletInfo {
   publicKey: string;
   provider: any;
   isConnected: boolean;
+}
+
+interface TokenBalance {
+  mint: string;
+  symbol: string;
+  name: string;
+  logo?: string | null;
+  decimals: number;
+  balance: number;
 }
 
 type SigningPrompt = { open: () => void; cancel: () => void };
@@ -390,12 +400,14 @@ const fixoriumWallet = new FixoriumWalletConnector();
 // ============================================================
 
 const Header: React.FC = () => {
-  const { wallet, setWallet, currentPage, setCurrentPage } = useAppContext();
+  const { wallet, setWallet, currentPage, setCurrentPage, deployedTokens, dexClient } = useAppContext();
   const [walletStatus, setWalletStatus] = useState<string>('');
   const [isConnecting, setIsConnecting] = useState(false);
   const [selectedWallet, setSelectedWallet] = useState<string>('fixorium');
-  const [showWalletDialog, setShowWalletDialog] = useState(false);
+  const [showProfileDialog, setShowProfileDialog] = useState(false);
   const [signingPrompt, setSigningPrompt] = useState<SigningPrompt | null>(null);
+  const [tokenBalances, setTokenBalances] = useState<TokenBalance[]>([]);
+  const [loadingBalances, setLoadingBalances] = useState(false);
 
   useEffect(() => {
     fixoriumWallet.setSigningPromptHandler(setSigningPrompt);
@@ -423,7 +435,6 @@ const Header: React.FC = () => {
       }
     }
 
-    // Listen for messages from wallet popup
     const handleMessage = (event: MessageEvent) => {
       if (event.origin !== FIXORIUM_WALLET_URL && event.origin !== window.location.origin) {
         return;
@@ -468,7 +479,6 @@ const Header: React.FC = () => {
 
     window.addEventListener('message', handleMessage);
 
-    // Also check for URL callback params (fallback)
     const params = new URLSearchParams(window.location.search);
     const requestId = params.get('requestId');
     const signature = params.get('signature');
@@ -499,6 +509,46 @@ const Header: React.FC = () => {
     return () => window.removeEventListener('message', handleMessage);
   }, [setWallet]);
 
+  // Load token balances when profile dialog opens + wallet connected
+  const loadTokenBalances = useCallback(async () => {
+    if (!wallet || !dexClient || !deployedTokens || deployedTokens.length === 0) {
+      setTokenBalances([]);
+      return;
+    }
+    setLoadingBalances(true);
+    try {
+      const owner = new PublicKey(wallet.publicKey);
+      const balances: TokenBalance[] = [];
+      for (const token of deployedTokens) {
+        try {
+          const raw = await dexClient.getTokenBalance(new PublicKey(token.mint), owner);
+          const amount = Number(raw) / Math.pow(10, token.decimals ?? 6);
+          balances.push({
+            mint: token.mint,
+            symbol: token.symbol || '?',
+            name: token.name || 'Unknown',
+            logo: token.logo || null,
+            decimals: token.decimals ?? 6,
+            balance: amount,
+          });
+        } catch (e) {
+          // skip failed token
+        }
+      }
+      setTokenBalances(balances);
+    } catch (e) {
+      console.error('Failed to load token balances:', e);
+    } finally {
+      setLoadingBalances(false);
+    }
+  }, [wallet, dexClient, deployedTokens]);
+
+  useEffect(() => {
+    if (showProfileDialog && wallet) {
+      loadTokenBalances();
+    }
+  }, [showProfileDialog, wallet, loadTokenBalances]);
+
   const getProvider = (walletName?: string): any => {
     const name = walletName || selectedWallet;
     if (name === 'fixorium') return fixoriumWallet;
@@ -507,7 +557,6 @@ const Header: React.FC = () => {
 
   const handleWalletSelect = (walletName: string) => {
     setSelectedWallet(walletName);
-    setShowWalletDialog(false);
     handleConnectWallet(walletName);
   };
 
@@ -543,7 +592,6 @@ const Header: React.FC = () => {
         return;
       }
 
-      // Other wallets (Phantom, Solflare, etc.)
       const provider = getProvider(name);
       if (!provider) {
         throw new Error(`${walletDisplayName} wallet not installed`);
@@ -611,6 +659,7 @@ const Header: React.FC = () => {
     setWallet(null);
     setWalletStatus('');
     setIsConnecting(false);
+    setShowProfileDialog(false);
 
     if (window.walletWindow && !window.walletWindow.closed) {
       window.walletWindow.close();
@@ -622,8 +671,8 @@ const Header: React.FC = () => {
 
   const formatAddress = (address: string): string => {
     if (!address) return '';
-    if (address.length <= 40) return address;
-    return `${address.slice(0, 28)}...`;
+    if (address.length <= 12) return address;
+    return `${address.slice(0, 6)}...${address.slice(-4)}`;
   };
 
   const navItems: { id: PageType; label: string; icon: 'deploy' | 'swap' | 'tokens' }[] = [
@@ -679,6 +728,7 @@ const Header: React.FC = () => {
           </div>
         </>
       )}
+
       <header className="fixed-header">
         <div className="brand">
           <h1>MAX</h1>
@@ -703,65 +753,116 @@ const Header: React.FC = () => {
             Tokens
           </button>
         </nav>
-        <div className="wallet-section">
-          {wallet ? (
-            <>
-              <div className="wallet-info">
-                <span className="wallet-address">
-                  {formatAddress(wallet.publicKey)}
-                </span>
-                <button
-                  className="disconnect-wallet"
-                  onClick={handleDisconnectWallet}
-                >
-                  DISCONNECT
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <button
-                className="connect-wallet"
-                onClick={() => setShowWalletDialog(true)}
-                disabled={isConnecting}
-              >
-                {isConnecting ? 'CONNECTING...' : 'CONNECT WALLET'}
-              </button>
 
-              {showWalletDialog && (
-                <>
-                  <div className="wallet-dialog-overlay" onClick={() => setShowWalletDialog(false)}></div>
-                  <div className="wallet-dialog">
-                    <div className="wallet-dialog-header">
-                      <h3>Select Wallet</h3>
+        {/* PROFILE ICON */}
+        <div className="profile-section">
+          <button
+            className={`profile-btn ${wallet ? 'connected' : ''}`}
+            onClick={() => setShowProfileDialog(!showProfileDialog)}
+            title={wallet ? formatAddress(wallet.publicKey) : 'Connect Wallet'}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="profile-icon">
+              <circle cx="12" cy="8" r="4"></circle>
+              <path d="M4 21v-1a8 8 0 0 1 8-8 8 8 0 0 1 8 8v1"></path>
+            </svg>
+            {wallet && <span className="profile-dot" />}
+          </button>
+
+          {showProfileDialog && (
+            <>
+              <div className="profile-overlay" onClick={() => setShowProfileDialog(false)} />
+              <div className="profile-dialog">
+                {/* Header */}
+                <div className="profile-dialog-header">
+                  <h3>{wallet ? 'Wallet' : 'Connect Wallet'}</h3>
+                  <button
+                    className="profile-dialog-close"
+                    onClick={() => setShowProfileDialog(false)}
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {/* Not connected: wallet options */}
+                {!wallet && (
+                  <div className="profile-dialog-content">
+                    {walletOptions.map((option) => (
                       <button
-                        className="wallet-dialog-close"
-                        onClick={() => setShowWalletDialog(false)}
+                        key={option.name}
+                        className="wallet-option"
+                        onClick={() => handleWalletSelect(option.name)}
+                        disabled={isConnecting}
                       >
-                        ✕
+                        <span className="wallet-option-label">{option.label}</span>
+                      </button>
+                    ))}
+
+                    {walletStatus && (
+                      <div className={`wallet-status ${walletStatus.includes('failed') || walletStatus.includes('rejected') ? 'wallet-error' : ''}`}>
+                        {walletStatus}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Connected: wallet info + token balances + logout */}
+                {wallet && (
+                  <div className="profile-dialog-content connected">
+                    {/* Wallet address */}
+                    <div className="profile-wallet-card">
+                      <div className="profile-wallet-label">CONNECTED WALLET</div>
+                      <div className="profile-wallet-address">
+                        {wallet.publicKey}
+                      </div>
+                      <button
+                        className="profile-copy-btn"
+                        onClick={() => navigator.clipboard.writeText(wallet.publicKey)}
+                      >
+                        COPY
                       </button>
                     </div>
-                    <div className="wallet-dialog-content">
-                      {walletOptions.map((option) => (
-                        <button
-                          key={option.name}
-                          className="wallet-option"
-                          onClick={() => handleWalletSelect(option.name)}
-                          disabled={isConnecting}
-                        >
-                          <span className="wallet-option-label">{option.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </>
-              )}
 
-              {walletStatus && (
-                <div className={`wallet-status ${walletStatus.includes('failed') || walletStatus.includes('rejected') ? 'wallet-error' : ''}`}>
-                  {walletStatus}
-                </div>
-              )}
+                    {/* Tokens */}
+                    <div className="profile-tokens-section">
+                      <div className="profile-tokens-title">YOUR TOKENS</div>
+                      {loadingBalances ? (
+                        <div className="profile-empty">Loading balances...</div>
+                      ) : tokenBalances.length === 0 ? (
+                        <div className="profile-empty">No tokens found</div>
+                      ) : (
+                        <div className="profile-token-list">
+                          {tokenBalances.map((tb) => (
+                            <div key={tb.mint} className="profile-token-row">
+                              {tb.logo ? (
+                                <img src={tb.logo} alt={tb.symbol} className="profile-token-logo" />
+                              ) : (
+                                <div className="profile-token-logo-placeholder">
+                                  {tb.symbol.substring(0, 2)}
+                                </div>
+                              )}
+                              <div className="profile-token-info">
+                                <div className="profile-token-symbol">{tb.symbol}</div>
+                                <div className="profile-token-name">{tb.name}</div>
+                              </div>
+                              <div className="profile-token-balance">
+                                {tb.balance.toLocaleString(undefined, { maximumFractionDigits: 4 })}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Logout */}
+                    <button
+                      className="profile-logout-btn"
+                      onClick={handleDisconnectWallet}
+                    >
+                      LOGOUT / DISCONNECT
+                    </button>
+                  </div>
+                )}
+              </div>
             </>
           )}
         </div>
@@ -779,6 +880,305 @@ const Header: React.FC = () => {
           </button>
         ))}
       </nav>
+
+      <style>{`
+        .profile-section {
+          position: relative;
+        }
+
+        .profile-btn {
+          position: relative;
+          width: 40px;
+          height: 40px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: rgba(108, 155, 210, 0.1);
+          border: 1px solid #232a36;
+          border-radius: 50%;
+          color: #8e9bae;
+          cursor: pointer;
+          transition: all 0.2s;
+        }
+        .profile-btn:hover {
+          border-color: #6c9bd2;
+          color: #6c9bd2;
+        }
+        .profile-btn.connected {
+          border-color: #6fcf97;
+          color: #6fcf97;
+        }
+        .profile-icon {
+          width: 20px;
+          height: 20px;
+        }
+        .profile-dot {
+          position: absolute;
+          top: 6px;
+          right: 6px;
+          width: 8px;
+          height: 8px;
+          background: #6fcf97;
+          border-radius: 50%;
+          border: 2px solid #0f1419;
+          animation: profileDotPulse 2s ease-in-out infinite;
+        }
+        @keyframes profileDotPulse {
+          0%, 100% { box-shadow: 0 0 0 0 rgba(111, 207, 151, 0.7); }
+          50% { box-shadow: 0 0 0 4px rgba(111, 207, 151, 0); }
+        }
+
+        .profile-overlay {
+          position: fixed;
+          top: 0;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          background: rgba(0, 0, 0, 0.5);
+          z-index: 999;
+        }
+
+        .profile-dialog {
+          position: absolute;
+          top: 48px;
+          right: 0;
+          width: 360px;
+          max-height: 80vh;
+          background: #0c111a;
+          border: 1px solid #232a36;
+          border-radius: 12px;
+          box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+          z-index: 1000;
+          overflow: hidden;
+          display: flex;
+          flex-direction: column;
+        }
+
+        .profile-dialog-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          padding: 14px 16px;
+          background: linear-gradient(135deg, #0f1419 0%, #0c111a 100%);
+          border-bottom: 1px solid #232a36;
+        }
+        .profile-dialog-header h3 {
+          margin: 0;
+          font-size: 13px;
+          font-weight: 700;
+          color: #6c9bd2;
+          letter-spacing: 1px;
+          text-transform: uppercase;
+        }
+        .profile-dialog-close {
+          width: 24px;
+          height: 24px;
+          background: transparent;
+          border: none;
+          color: #8e9bae;
+          font-size: 16px;
+          cursor: pointer;
+          border-radius: 4px;
+          transition: all 0.2s;
+        }
+        .profile-dialog-close:hover {
+          background: rgba(108, 155, 210, 0.1);
+          color: #e6edf5;
+        }
+
+        .profile-dialog-content {
+          padding: 12px;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          overflow-y: auto;
+        }
+        .profile-dialog-content.connected {
+          gap: 12px;
+        }
+
+        .wallet-option {
+          padding: 12px 16px;
+          background: #0a0e15;
+          border: 1px solid #232a36;
+          border-radius: 8px;
+          color: #e6edf5;
+          font-size: 13px;
+          font-weight: 600;
+          cursor: pointer;
+          text-align: left;
+          transition: all 0.2s;
+        }
+        .wallet-option:hover:not(:disabled) {
+          border-color: #6c9bd2;
+          background: rgba(108, 155, 210, 0.08);
+        }
+        .wallet-option:disabled {
+          opacity: 0.5;
+          cursor: not-allowed;
+        }
+
+        .wallet-status {
+          padding: 8px 12px;
+          font-size: 11px;
+          color: #8e9bae;
+          text-align: center;
+        }
+        .wallet-status.wallet-error {
+          color: #e74c3c;
+        }
+
+        /* Connected state */
+        .profile-wallet-card {
+          background: #0a0e15;
+          border: 1px solid #1e2a3a;
+          border-radius: 8px;
+          padding: 12px;
+          position: relative;
+        }
+        .profile-wallet-label {
+          font-size: 10px;
+          font-weight: 700;
+          color: #8e9bae;
+          letter-spacing: 1px;
+          margin-bottom: 6px;
+        }
+        .profile-wallet-address {
+          font-family: 'Courier New', monospace;
+          font-size: 11px;
+          color: #e6edf5;
+          word-break: break-all;
+          padding-right: 40px;
+        }
+        .profile-copy-btn {
+          position: absolute;
+          top: 12px;
+          right: 12px;
+          padding: 4px 8px;
+          background: rgba(108, 155, 210, 0.15);
+          border: 1px solid #6c9bd2;
+          border-radius: 4px;
+          color: #6c9bd2;
+          font-size: 9px;
+          font-weight: 700;
+          cursor: pointer;
+          letter-spacing: 0.5px;
+        }
+        .profile-copy-btn:hover {
+          background: rgba(108, 155, 210, 0.3);
+        }
+
+        .profile-tokens-section {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+        .profile-tokens-title {
+          font-size: 10px;
+          font-weight: 700;
+          color: #8e9bae;
+          letter-spacing: 1px;
+        }
+        .profile-empty {
+          text-align: center;
+          padding: 20px;
+          color: #5a6e8a;
+          font-size: 12px;
+        }
+        .profile-token-list {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          max-height: 240px;
+          overflow-y: auto;
+        }
+        .profile-token-row {
+          display: grid;
+          grid-template-columns: 28px 1fr auto;
+          gap: 8px;
+          align-items: center;
+          padding: 8px;
+          background: #0a0e15;
+          border-radius: 6px;
+        }
+        .profile-token-logo, .profile-token-logo-placeholder {
+          width: 28px;
+          height: 28px;
+          border-radius: 50%;
+          object-fit: cover;
+        }
+        .profile-token-logo-placeholder {
+          background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: white;
+          font-weight: 700;
+          font-size: 10px;
+        }
+        .profile-token-info {
+          display: flex;
+          flex-direction: column;
+          min-width: 0;
+        }
+        .profile-token-symbol {
+          font-size: 12px;
+          font-weight: 600;
+          color: #e6edf5;
+        }
+        .profile-token-name {
+          font-size: 10px;
+          color: #8e9bae;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .profile-token-balance {
+          font-size: 12px;
+          font-weight: 700;
+          color: #6fcf97;
+          font-variant-numeric: tabular-nums;
+          text-align: right;
+        }
+
+        .profile-logout-btn {
+          padding: 12px;
+          background: rgba(231, 76, 60, 0.15);
+          border: 1px solid #e74c3c;
+          border-radius: 8px;
+          color: #e74c3c;
+          font-size: 12px;
+          font-weight: 700;
+          cursor: pointer;
+          letter-spacing: 1px;
+          transition: all 0.2s;
+        }
+        .profile-logout-btn:hover {
+          background: rgba(231, 76, 60, 0.3);
+        }
+
+        .profile-token-list::-webkit-scrollbar,
+        .profile-dialog-content::-webkit-scrollbar {
+          width: 5px;
+        }
+        .profile-token-list::-webkit-scrollbar-thumb,
+        .profile-dialog-content::-webkit-scrollbar-thumb {
+          background: #232a36;
+          border-radius: 3px;
+        }
+
+        /* Mobile dialog */
+        @media (max-width: 600px) {
+          .profile-dialog {
+            position: fixed;
+            top: 60px;
+            left: 12px;
+            right: 12px;
+            width: auto;
+            max-height: calc(100vh - 80px);
+          }
+        }
+      `}</style>
     </>
   );
 };
