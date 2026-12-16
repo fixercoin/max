@@ -16,9 +16,9 @@ import {
 import { createUmi } from "@metaplex-foundation/umi-bundle-defaults";
 
 const DEFAULT_RPC_BY_NETWORK = {
-  devnet: "https://api.devnet.solana.com",
-  mainnet: "https://api.mainnet-beta.solana.com",
-  "mainnet-beta": "https://api.mainnet-beta.solana.com",
+  devnet: "https://devnet.helius-rpc.com/?api-key=5b23be01-d173-442f-b05a-f923a192e8b2",
+  mainnet: "https://mainnet.helius-rpc.com/?api-key=5b23be01-d173-442f-b05a-f923a192e8b2",
+  "mainnet-beta": "https://mainnet.helius-rpc.com/?api-key=5b23be01-d173-442f-b05a-f923a192e8b2",
 };
 
 function resolveRpc(network, env) {
