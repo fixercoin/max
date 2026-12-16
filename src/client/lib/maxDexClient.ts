@@ -8,6 +8,7 @@ import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
   getAssociatedTokenAddressSync,
   getAccount,
+  getMint,
   createAssociatedTokenAccountInstruction,
 } from "@solana/spl-token";
 import idl from '../../idl.json';
@@ -136,7 +137,9 @@ export class MaxDexClient {
   private async getTokenProgramId(mint: PublicKey): Promise<PublicKey> {
     const info = await this.connection.getAccountInfo(mint);
     if (!info) throw new Error('Token mint does not exist');
-    return info.owner.equals(TOKEN_2022_PROGRAM_ID) ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
+    if (info.owner.equals(TOKEN_2022_PROGRAM_ID)) return TOKEN_2022_PROGRAM_ID;
+    if (info.owner.equals(TOKEN_PROGRAM_ID)) return TOKEN_PROGRAM_ID;
+    throw new Error('Address is not owned by an SPL token program');
   }
 
   // ---- deployToken: SPL mint only. Metadata is attached via attachMetadata() ----
@@ -292,7 +295,7 @@ export class MaxDexClient {
   async createPool(tokenA: PublicKey, tokenB: PublicKey, feeBps: number): Promise<PublicKey> {
     if (!tokenA || !tokenB) throw new Error('Token addresses are required');
     if (tokenA.toString() === tokenB.toString()) throw new Error('Cannot create pool with same token for both pairs');
-    if (feeBps < 0 || feeBps > 10000) throw new Error('Fee must be between 0 and 10000 basis points');
+    if (!Number.isInteger(feeBps) || feeBps < 0 || feeBps > 10000) throw new Error('Fee must be an integer between 0 and 10000 basis points');
 
     const tokenAValidation = await this.validateTokenExists(tokenA);
     if (!tokenAValidation.exists) throw new Error(`Token A does not exist: ${tokenAValidation.error}`);
@@ -624,9 +627,13 @@ export class MaxDexClient {
     try {
       const accountInfo = await this.connection.getAccountInfo(mint);
       if (!accountInfo) return { exists: false, error: 'Token mint does not exist' };
+      if (!accountInfo.owner.equals(TOKEN_PROGRAM_ID) && !accountInfo.owner.equals(TOKEN_2022_PROGRAM_ID)) {
+        return { exists: false, error: 'Address is not owned by an SPL token program' };
+      }
+      await getMint(this.connection, mint, 'confirmed', accountInfo.owner);
       return { exists: true };
     } catch (e: any) {
-      return { exists: false, error: e.message || 'Failed to validate token' };
+      return { exists: false, error: e.message || 'Failed to validate token mint' };
     }
   }
 
