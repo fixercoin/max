@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAppContext } from '../../context/AppContext';
-import { MaxDexClient } from '../maxDexClient';
+import { MaxDexClient, WSOL_MINT } from '../maxDexClient';
 import { Connection } from '@solana/web3.js';
 
 const SOLANA_RPC_ENDPOINTS = {
@@ -11,21 +11,26 @@ const IPFS_UPLOAD_ENDPOINT = '/api/upload-ipfs';
 const ALLOW_DIRECT_PINATA = process.env.REACT_APP_ALLOW_DIRECT_PINATA === 'true';
 const DIRECT_PINATA_JWT = process.env.REACT_APP_PINATA_JWT;
 
+const DEFAULT_POOL_FEE_BPS = 25; // 0.25%
+
 interface DeploymentResult {
   mint: string;
   tokenInfo: string;
   metadataUri: string;
   metadataSignature: string;
+  poolAddress: string;
+  poolSignature: string;
   name: string;
   symbol: string;
   supply: number;
   decimals: number;
   network: string;
   explorerUrl: string;
+  poolExplorerUrl: string;
 }
 
 const DeployTokenPage: React.FC = () => {
-  const { wallet, deployedTokens, setDeployedTokens, dexClient, setDexClient } = useAppContext();
+  const { wallet, deployedTokens, setDeployedTokens, dexClient, setDexClient, pools, setPools } = useAppContext();
   const [tokenName, setTokenName] = useState('MAX TOKEN');
   const [tokenSymbol, setTokenSymbol] = useState('MAX');
   const [tokenDecimals, setTokenDecimals] = useState(6);
@@ -35,6 +40,11 @@ const DeployTokenPage: React.FC = () => {
   const [tokenLogoFile, setTokenLogoFile] = useState<File | null>(null);
   const [tokenBanner, setTokenBanner] = useState<string | null>(null);
   const [tokenBannerFile, setTokenBannerFile] = useState<File | null>(null);
+
+  // Initial liquidity inputs
+  const [initialTokenLiquidity, setInitialTokenLiquidity] = useState('1000000');
+  const [initialSolLiquidity, setInitialSolLiquidity] = useState('1');
+
   const [status, setStatus] = useState('READY SOLANA DEVNET');
   const [lastDeployment, setLastDeployment] = useState<DeploymentResult | null>(null);
   const [isDeploying, setIsDeploying] = useState(false);
@@ -123,6 +133,22 @@ const DeployTokenPage: React.FC = () => {
     if (!wallet) { alert('CONNECT WALLET FIRST'); return; }
     if (isDeploying) return;
 
+    // Validate initial liquidity amounts
+    const initTokenAmt = parseFloat(initialTokenLiquidity);
+    const initSolAmt = parseFloat(initialSolLiquidity);
+    if (isNaN(initTokenAmt) || initTokenAmt <= 0) {
+      alert('ENTER VALID INITIAL TOKEN LIQUIDITY');
+      return;
+    }
+    if (isNaN(initSolAmt) || initSolAmt <= 0) {
+      alert('ENTER VALID INITIAL SOL LIQUIDITY');
+      return;
+    }
+    if (initTokenAmt > tokenSupply) {
+      alert('INITIAL TOKEN LIQUIDITY CANNOT EXCEED TOTAL SUPPLY');
+      return;
+    }
+
     setIsDeploying(true);
     setLastDeployment(null);
 
@@ -146,7 +172,7 @@ const DeployTokenPage: React.FC = () => {
       if (bannerUri) metadataJson.banner = ipfsToGateway(bannerUri);
       const metadataUri = await uploadJsonToIPFS(metadataJson);
 
-      // 3. Deploy SPL mint (transaction 1)
+      // 3. Initialize client
       setStatus('PREPARING TRANSACTION...');
       const rpcEndpoint = SOLANA_RPC_ENDPOINTS[selectedNetwork as keyof typeof SOLANA_RPC_ENDPOINTS];
       let client = dexClient;
@@ -156,14 +182,15 @@ const DeployTokenPage: React.FC = () => {
         setDexClient(client);
       }
 
+      // 4. Deploy SPL mint
       setStatus('DEPLOYING TOKEN VIA MAX DEX PROGRAM...');
-      const initialSupply = tokenSupply * Math.pow(10, tokenDecimals);
+      const initialSupply = Math.floor(tokenSupply * Math.pow(10, tokenDecimals));
       setStatus('WAITING FOR WALLET SIGNATURE (MINT)...');
       const mintAddress = await client.deployToken(tokenName, tokenSymbol, tokenDecimals, initialSupply);
       const mintStr = mintAddress.toString();
       const tokenInfoStr = client.getTokenInfoAddress(mintAddress).toString();
 
-      // 4. Attach Metaplex metadata (transaction 2 — separate, after mint confirmed)
+      // 5. Attach Metaplex metadata
       setStatus('ATTACHING METADATA...');
       let metadataSig = '';
       let metadataFailed = false;
@@ -181,12 +208,60 @@ const DeployTokenPage: React.FC = () => {
         setStatus(`MINT DEPLOYED BUT METADATA FAILED: ${metaErr?.message || metaErr}`);
       }
 
+      // 6. Create pool with initial liquidity (token + wSOL)
+      setStatus('CREATING POOL WITH INITIAL LIQUIDITY...');
+      let poolAddress = '';
+      let poolSig = '';
+      let poolFailed = false;
+      try {
+        const rawTokenLiquidity = Math.floor(initTokenAmt * Math.pow(10, tokenDecimals));
+        const rawSolLiquidity = Math.floor(initSolAmt * 1e9);
+
+        const { pool, signature } = await client.createPoolWithLiquidity(
+          mintAddress,
+          WSOL_MINT,
+          DEFAULT_POOL_FEE_BPS,
+          rawTokenLiquidity,
+          rawSolLiquidity,
+          0
+        );
+        poolAddress = pool.toString();
+        poolSig = signature;
+
+        // Record pool in context
+        const newPool = {
+          tokenA: mintStr,
+          tokenB: WSOL_MINT.toBase58(),
+          symbolA: tokenSymbol,
+          symbolB: 'SOL',
+          fee: DEFAULT_POOL_FEE_BPS,
+          poolAddress,
+          reserveA: rawTokenLiquidity,
+          reserveB: rawSolLiquidity,
+          totalLp: 0,
+          network: selectedNetwork,
+        };
+        const newPools = [...(pools || []), newPool];
+        setPools(newPools);
+        localStorage.setItem('MAX_pools', JSON.stringify(newPools));
+      } catch (poolErr: any) {
+        poolFailed = true;
+        console.warn('Pool creation failed:', poolErr);
+        setStatus(`TOKEN DEPLOYED BUT POOL FAILED: ${poolErr?.message || poolErr}`);
+      }
+
+      // 7. Record deployed token
       const explorerUrl = `https://explorer.solana.com/address/${mintStr}?cluster=${selectedNetwork}`;
+      const poolExplorerUrl = poolAddress
+        ? `https://explorer.solana.com/address/${poolAddress}?cluster=${selectedNetwork}`
+        : '';
+
       const newTokens = [...deployedTokens, {
         mint: mintStr, name: tokenName, symbol: tokenSymbol, decimals: tokenDecimals,
         totalSupply: tokenSupply, circulatingSupply: initialSupply.toString(),
         metadataAddress: tokenInfoStr, metadataUri,
         metadataSignature: metadataSig || null,
+        poolAddress: poolAddress || null,
         network: selectedNetwork, standard: selectedTokenStandard,
         logo: logoUri ? ipfsToGateway(logoUri) : null,
       }];
@@ -196,8 +271,10 @@ const DeployTokenPage: React.FC = () => {
       const deployment: DeploymentResult = {
         mint: mintStr, tokenInfo: tokenInfoStr, metadataUri,
         metadataSignature: metadataSig,
+        poolAddress, poolSignature: poolSig,
         name: tokenName, symbol: tokenSymbol, supply: tokenSupply,
-        decimals: tokenDecimals, network: selectedNetwork, explorerUrl,
+        decimals: tokenDecimals, network: selectedNetwork,
+        explorerUrl, poolExplorerUrl,
       };
       setLastDeployment(deployment);
 
@@ -207,9 +284,13 @@ const DeployTokenPage: React.FC = () => {
         `TOKEN INFO: ${tokenInfoStr}\n` +
         `METADATA URI: ${metadataUri}\n` +
         `METADATA TX: ${metadataSig || 'FAILED'}\n` +
+        `POOL: ${poolAddress || 'FAILED'}\n` +
+        `POOL TX: ${poolSig || 'FAILED'}\n` +
+        `INITIAL LIQUIDITY: ${initTokenAmt.toLocaleString()} ${tokenSymbol} + ${initSolAmt} SOL\n` +
         `SUPPLY: ${tokenSupply.toLocaleString()} ${tokenSymbol}\n` +
         `NETWORK: ${selectedNetwork.toUpperCase()}\n` +
-        `VIEW TOKEN ON EXPLORER: ${explorerUrl}`
+        `VIEW TOKEN: ${explorerUrl}` +
+        (poolExplorerUrl ? `\nVIEW POOL: ${poolExplorerUrl}` : '')
       );
 
       // Reset form
@@ -217,6 +298,7 @@ const DeployTokenPage: React.FC = () => {
       setTokenSupply(10000000); setTokenLogo(null); setTokenLogoFile(null);
       setTokenBanner(null); setTokenBannerFile(null);
       setTokenDescription('A token deployed via MAX DEX'); setSelectedPreset('custom');
+      setInitialTokenLiquidity('1000000'); setInitialSolLiquidity('1');
     } catch (e: any) {
       setStatus(`DEPLOYMENT ERROR: ${e?.message || e}`);
       console.error('DEPLOYMENT ERROR:', e);
@@ -353,9 +435,41 @@ const DeployTokenPage: React.FC = () => {
                 </div>
               </div>
 
+              <div className="liquidity-section">
+                <label className="form-label">INITIAL LIQUIDITY (POOL AUTO-CREATED)</label>
+                <div className="token-details-grid">
+                  <div className="form-group">
+                    <label className="form-label">INITIAL {tokenSymbol} AMOUNT</label>
+                    <input
+                      type="number"
+                      className="form-input"
+                      value={initialTokenLiquidity}
+                      onChange={(e) => setInitialTokenLiquidity(e.target.value)}
+                      min="1"
+                      placeholder="Tokens for pool"
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">INITIAL SOL AMOUNT</label>
+                    <input
+                      type="number"
+                      className="form-input"
+                      value={initialSolLiquidity}
+                      onChange={(e) => setInitialSolLiquidity(e.target.value)}
+                      min="0.01"
+                      step="0.1"
+                      placeholder="SOL for pool"
+                    />
+                  </div>
+                </div>
+                <div className="liquidity-hint">
+                  Pool will be created automatically with {tokenSymbol}/SOL pair at {DEFAULT_POOL_FEE_BPS / 100}% fee.
+                </div>
+              </div>
+
               <div className="action-buttons-section">
                 <button className="action-btn deploy-btn" onClick={handleDeployToken} disabled={isDeploying}>
-                  {isDeploying ? status : 'DEPLOY TOKEN ON MAX DEX'}
+                  {isDeploying ? status : 'DEPLOY TOKEN + CREATE POOL'}
                 </button>
               </div>
 
@@ -367,7 +481,13 @@ const DeployTokenPage: React.FC = () => {
               {lastDeployment && (
                 <div className="success-card">
                   <div className="success-header">
-                    {lastDeployment.metadataSignature ? '✓ TOKEN DEPLOYED SUCCESSFULLY' : '⚠ MINT DEPLOYED (METADATA FAILED)'}
+                    {lastDeployment.metadataSignature && lastDeployment.poolSignature
+                      ? '✓ TOKEN + METADATA + POOL DEPLOYED SUCCESSFULLY'
+                      : lastDeployment.metadataSignature
+                        ? '⚠ TOKEN + METADATA DEPLOYED (POOL FAILED)'
+                        : lastDeployment.poolSignature
+                          ? '⚠ TOKEN + POOL DEPLOYED (METADATA FAILED)'
+                          : '⚠ TOKEN DEPLOYED (METADATA + POOL FAILED)'}
                   </div>
                   <div className="success-body">
                     <div className="info-row"><span className="info-label">NAME</span><span className="info-value">{lastDeployment.name}</span></div>
@@ -378,7 +498,12 @@ const DeployTokenPage: React.FC = () => {
                     <div className="info-row"><span className="info-label">MINT ADDRESS</span><span className="info-value mono">{lastDeployment.mint}</span></div>
                     <div className="info-row"><span className="info-label">METADATA URI</span><span className="info-value mono">{lastDeployment.metadataUri}</span></div>
                     <div className="info-row"><span className="info-label">METADATA TX</span><span className="info-value mono">{lastDeployment.metadataSignature || 'FAILED'}</span></div>
+                    <div className="info-row"><span className="info-label">POOL ADDRESS</span><span className="info-value mono">{lastDeployment.poolAddress || 'FAILED'}</span></div>
+                    <div className="info-row"><span className="info-label">POOL TX</span><span className="info-value mono">{lastDeployment.poolSignature || 'FAILED'}</span></div>
                     <a className="explorer-link" href={lastDeployment.explorerUrl} target="_blank" rel="noreferrer">VIEW TOKEN ON SOLANA EXPLORER →</a>
+                    {lastDeployment.poolExplorerUrl && (
+                      <a className="explorer-link" href={lastDeployment.poolExplorerUrl} target="_blank" rel="noreferrer">VIEW POOL ON SOLANA EXPLORER →</a>
+                    )}
                   </div>
                 </div>
               )}
@@ -389,7 +514,8 @@ const DeployTokenPage: React.FC = () => {
                   NETWORK: SOLANA DEVNET (TEST ONLY) -
                   FEE: 0.05 DEVNET SOL -
                   LOGO & METADATA UPLOADED TO IPFS -
-                  METADATA ATTACHED AUTOMATICALLY
+                  METADATA ATTACHED AUTOMATICALLY -
+                  POOL + INITIAL LIQUIDITY CREATED AUTOMATICALLY
                 </div>
               </div>
             </div>
@@ -428,6 +554,8 @@ const DeployTokenPage: React.FC = () => {
         .supply-buttons { display: flex; gap: 10px; }
         .supply-btn { flex: 1; padding: 10px; background: #0a0e15; border: 1px solid #232a36; border-radius: 6px; color: #8e9bae; font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
         .supply-btn:hover { border-color: #6c9bd2; color: #6c9bd2; }
+        .liquidity-section { padding: 20px; border-top: 1px solid #1e2a3a; background: rgba(111, 207, 151, 0.04); }
+        .liquidity-hint { font-size: 11px; color: #6fcf97; margin-top: 8px; padding: 8px 12px; background: rgba(111, 207, 151, 0.08); border-radius: 6px; border-left: 3px solid #6fcf97; }
         .info-text { font-size: 11px; color: #8e9bae; line-height: 1.8; }
         .info-text strong { color: #6c9bd2; font-size: 12px; }
         .action-btn { width: 100%; padding: 14px; border: none; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.2s; letter-spacing: 1px; margin-bottom: 12px; }
@@ -443,6 +571,7 @@ const DeployTokenPage: React.FC = () => {
         .info-value.highlight { color: #6fcf97; font-weight: 700; }
         .token-details-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; padding: 20px; }
         .token-details-grid .form-group { margin-bottom: 0; }
+        .liquidity-section .token-details-grid { padding: 0; }
         .logo-container, .banner-container { margin-top: 5px; }
         .logo-preview, .banner-preview { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 20px; background: #0a0e15; border: 1px solid #232a36; border-radius: 12px; }
         .logo-img { width: 100px; height: 100px; object-fit: cover; border-radius: 50%; border: 2px solid #6c9bd2; }
