@@ -44,17 +44,17 @@ const TokenInfo: React.FC = () => {
   const [swapStatus, setSwapStatus] = useState('');
   const [swapDirection, setSwapDirection] = useState<'buy' | 'sell'>('buy');
   const [isSwapping, setIsSwapping] = useState(false);
+  const [solBalance, setSolBalance] = useState<number | null>(null);
+  const [tokenBalance, setTokenBalance] = useState<number | null>(null);
+  const [loadingBalance, setLoadingBalance] = useState(false);
 
-  // Fetch DexScreener prices for all tokens + SOL (SOL is mainnet, indexed)
   const tokenMints = useMemo(
     () => [...deployedTokens.map((t) => t.mint), SOL_MINT],
     [deployedTokens]
   );
   const { tokenPrices } = useDexScreenerPrice(tokenMints);
-
   const solPriceUsd = tokenPrices[SOL_MINT]?.price ?? 0;
 
-  // Price fallback: DexScreener → pool reserves × SOL price → none
   const computePrice = useCallback(
     (token: any): ComputedPrice => {
       const dex = tokenPrices[token.mint];
@@ -66,17 +66,14 @@ const TokenInfo: React.FC = () => {
           source: 'dexscreener',
         };
       }
-
       const solPool = (pools || []).find(
         (p: any) =>
           (p.tokenA === token.mint && p.tokenB === SOL_MINT) ||
           (p.tokenB === token.mint && p.tokenA === SOL_MINT)
       );
-
       if (!solPool || solPriceUsd === 0) {
         return { price: 0, change24h: 0, volume24h: 0, source: 'none' };
       }
-
       const isTokenA = solPool.tokenA === token.mint;
       const tokenDecimals = token.decimals ?? 6;
       const tokenReserve =
@@ -84,14 +81,11 @@ const TokenInfo: React.FC = () => {
         Math.pow(10, tokenDecimals);
       const solReserve =
         Number(isTokenA ? solPool.reserveB : solPool.reserveA) / 1e9;
-
       if (tokenReserve <= 0 || solReserve <= 0) {
         return { price: 0, change24h: 0, volume24h: 0, source: 'none' };
       }
-
-      const priceInSol = solReserve / tokenReserve;
       return {
-        price: priceInSol * solPriceUsd,
+        price: (solReserve / tokenReserve) * solPriceUsd,
         change24h: 0,
         volume24h: 0,
         source: 'pool',
@@ -114,7 +108,6 @@ const TokenInfo: React.FC = () => {
     }
   }, [deployedTokens, selectedTokenForDetails, setSelectedTokenForDetails]);
 
-  // Ranked list with computed prices
   const ranked = useMemo(() => {
     return deployedTokens
       .map((t) => {
@@ -128,7 +121,6 @@ const TokenInfo: React.FC = () => {
         };
       })
       .sort((a, b) => {
-        // Sort by volume first, then by price (higher first), then by name
         if (b.volume24h !== a.volume24h) return b.volume24h - a.volume24h;
         if (b.price !== a.price) return b.price - a.price;
         return (a.token.name || '').localeCompare(b.token.name || '');
@@ -162,20 +154,29 @@ const TokenInfo: React.FC = () => {
     [poolsWithToken]
   );
 
+  const selectedPrice = selectedToken
+    ? computePrice(selectedToken)
+    : { price: 0, change24h: 0, volume24h: 0, source: 'none' as const };
+
+  const priceNow = selectedPrice.price;
+  const change = selectedPrice.change24h;
+  const high24h = priceNow > 0 ? priceNow * (1 + Math.max(change, 0) / 100) : 0;
+  const low24h = priceNow > 0 ? priceNow * (1 - Math.max(-change, 0) / 100) : 0;
+
+  const tokenDecimals = selectedToken?.decimals ?? 6;
+
   const loadTrades = useCallback(async () => {
     if (!selectedTokenForDetails) return;
     setLoadingTrades(true);
     try {
       const connection = new Connection(rpcEndpoint, 'confirmed');
       const mintPubkey = new PublicKey(selectedTokenForDetails);
-
       const accounts = await connection.getParsedProgramAccounts(TOKEN_PROGRAM_ID, {
         filters: [
           { dataSize: 165 },
           { memcmp: { offset: 0, bytes: mintPubkey.toBase58() } },
         ],
       });
-
       const allSigs: any[] = [];
       for (const acc of accounts.slice(0, 5)) {
         try {
@@ -183,7 +184,6 @@ const TokenInfo: React.FC = () => {
           allSigs.push(...sigs);
         } catch (e) { /* skip */ }
       }
-
       const unique = Array.from(new Map(allSigs.map((s) => [s.signature, s])).values());
       const rows: TradeRow[] = unique
         .sort((a: any, b: any) => (b.blockTime || 0) - (a.blockTime || 0))
@@ -193,7 +193,6 @@ const TokenInfo: React.FC = () => {
           timestamp: (s.blockTime || 0) * 1000,
           status: s.err ? 'failed' : 'success',
         }));
-
       setTrades(rows);
     } catch (e) {
       console.error('Failed to load trades:', e);
@@ -203,9 +202,33 @@ const TokenInfo: React.FC = () => {
     }
   }, [selectedTokenForDetails, rpcEndpoint]);
 
-  useEffect(() => {
-    loadTrades();
-  }, [loadTrades]);
+  useEffect(() => { loadTrades(); }, [loadTrades]);
+
+  const loadBalances = useCallback(async () => {
+    if (!wallet || !dexClient || !selectedTokenForDetails) {
+      setSolBalance(null);
+      setTokenBalance(null);
+      return;
+    }
+    setLoadingBalance(true);
+    try {
+      const userPubkey = new PublicKey(wallet.publicKey);
+      const solPubkey = new PublicKey(SOL_MINT);
+      const tokenPubkey = new PublicKey(selectedTokenForDetails);
+
+      const wsolBal = await dexClient.getTokenBalance(solPubkey, userPubkey);
+      setSolBalance(Number(wsolBal) / 1e9);
+
+      const tokBal = await dexClient.getTokenBalance(tokenPubkey, userPubkey);
+      setTokenBalance(Number(tokBal) / Math.pow(10, tokenDecimals));
+    } catch (e) {
+      console.error('Failed to load balances:', e);
+    } finally {
+      setLoadingBalance(false);
+    }
+  }, [wallet, dexClient, selectedTokenForDetails, tokenDecimals]);
+
+  useEffect(() => { loadBalances(); }, [loadBalances]);
 
   const handleSwap = async () => {
     if (!wallet || !dexClient || !selectedToken) {
@@ -227,7 +250,6 @@ const TokenInfo: React.FC = () => {
     const userPubkey = new PublicKey(wallet.publicKey);
 
     const isSell = swapDirection === 'sell';
-    const tokenDecimals = selectedToken.decimals ?? 6;
     const amountInRaw = isSell
       ? Math.floor(amt * Math.pow(10, tokenDecimals))
       : Math.floor(amt * 1e9);
@@ -269,6 +291,7 @@ const TokenInfo: React.FC = () => {
       setSwapStatus(`✓ Swap confirmed: ${sig.slice(0, 16)}...`);
       setSwapAmount('');
       loadTrades();
+      loadBalances();
     } catch (e: any) {
       setSwapStatus(`Swap failed: ${e?.message || e}`);
     } finally {
@@ -280,11 +303,6 @@ const TokenInfo: React.FC = () => {
     setSelectedTokenForDetails(mint);
     setCurrentPage('tokenDetail');
   };
-
-  const tokenDecimals = selectedToken?.decimals ?? 6;
-  const selectedPrice = selectedToken
-    ? computePrice(selectedToken)
-    : { price: 0, change24h: 0, volume24h: 0, source: 'none' as const };
 
   const formatPrice = (p: number): string => {
     if (p <= 0) return '—';
@@ -300,10 +318,36 @@ const TokenInfo: React.FC = () => {
     return `${c >= 0 ? '+' : ''}${c.toFixed(2)}%`;
   };
 
+  const maxAmount = swapDirection === 'buy' ? solBalance ?? 0 : tokenBalance ?? 0;
+
   return (
     <div className="token-info-page">
-      {/* Header: token name + live price + 24h change */}
-      <div className="token-info-header">
+      {/* MOBILE-ONLY HEADER */}
+      <div className="mobile-header">
+        <div className="mobile-banner"><h1>MAX</h1></div>
+        <div className="mobile-marquee">
+          <div className="mobile-marquee-track">
+            <span>SWAP ANY TOKEN ON MAX DEX • ZERO FEES • SOLANA DEVNET • </span>
+            <span>SWAP ANY TOKEN ON MAX DEX • ZERO FEES • SOLANA DEVNET • </span>
+            <span>SWAP ANY TOKEN ON MAX DEX • ZERO FEES • SOLANA DEVNET • </span>
+          </div>
+        </div>
+        <div className="mobile-search-wrap">
+          <input
+            type="text"
+            className="mobile-search-input"
+            placeholder="Search tokens..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </div>
+        <div className="mobile-fees">
+          <div className="mobile-fees-glow"><span className="mobile-fees-text">0 FEES</span></div>
+        </div>
+      </div>
+
+      {/* DESKTOP HEADER */}
+      <div className="token-info-header desktop-only">
         <div className="header-token-left">
           {selectedToken?.logo ? (
             <img src={selectedToken.logo} alt={selectedToken.symbol} className="header-logo" />
@@ -317,11 +361,8 @@ const TokenInfo: React.FC = () => {
             <div className="header-token-symbol">{selectedToken?.symbol}</div>
           </div>
         </div>
-
         <div className="header-price-wrap">
-          <div className="header-price">
-            {formatPrice(selectedPrice.price)}
-          </div>
+          <div className="header-price">{formatPrice(selectedPrice.price)}</div>
           <div className={`header-change ${selectedPrice.change24h >= 0 ? 'positive' : 'negative'}`}>
             {selectedPrice.source === 'pool'
               ? 'AMM SPOT'
@@ -339,7 +380,7 @@ const TokenInfo: React.FC = () => {
             <span>TOKENS</span>
             <span className="col-count">{filtered.length}</span>
           </div>
-          <div className="search-wrap">
+          <div className="search-wrap desktop-only">
             <input
               type="text"
               className="search-input"
@@ -373,15 +414,11 @@ const TokenInfo: React.FC = () => {
                     </div>
                   </div>
                   <div className="token-row-right">
-                    <div className="token-row-price">
-                      {formatPrice(price)}
-                    </div>
+                    <div className="token-row-price">{formatPrice(price)}</div>
                     <div className={`token-row-change ${change24h >= 0 ? 'positive' : 'negative'}`}>
                       {source === 'dexscreener'
                         ? formatChange(change24h)
-                        : source === 'pool'
-                          ? 'AMM'
-                          : '—'}
+                        : source === 'pool' ? 'AMM' : '—'}
                     </div>
                   </div>
                 </div>
@@ -410,32 +447,72 @@ const TokenInfo: React.FC = () => {
           </div>
         </div>
 
-        {/* RIGHT: swap + order book */}
+        {/* RIGHT: swap + order book + created pool */}
         <div className="col-right">
+          {/* SWAP PANEL with amount + balance + MAX */}
           <div className="swap-panel">
             <div className="panel-header">SWAP</div>
             <div className="swap-body">
               <div className="swap-direction-tabs">
                 <button
                   className={`swap-tab ${swapDirection === 'buy' ? 'active' : ''}`}
-                  onClick={() => { setSwapDirection('buy'); setSwapStatus(''); }}
+                  onClick={() => { setSwapDirection('buy'); setSwapStatus(''); setSwapAmount(''); }}
                 >
                   BUY
                 </button>
                 <button
                   className={`swap-tab ${swapDirection === 'sell' ? 'active' : ''}`}
-                  onClick={() => { setSwapDirection('sell'); setSwapStatus(''); }}
+                  onClick={() => { setSwapDirection('sell'); setSwapStatus(''); setSwapAmount(''); }}
                 >
                   SELL
                 </button>
               </div>
-              <input
-                type="number"
-                className="swap-input"
-                placeholder={swapDirection === 'buy' ? 'SOL amount' : `${selectedToken?.symbol} amount`}
-                value={swapAmount}
-                onChange={(e) => setSwapAmount(e.target.value)}
-              />
+
+              <div className="amount-label-row">
+                <span className="amount-label">
+                  {swapDirection === 'buy' ? 'SOL AMOUNT' : `${selectedToken?.symbol || 'TOKEN'} AMOUNT`}
+                </span>
+                {wallet && (
+                  <span className="balance-hint">
+                    {loadingBalance
+                      ? '...'
+                      : `Bal: ${
+                          swapDirection === 'buy'
+                            ? (solBalance ?? 0).toFixed(4)
+                            : (tokenBalance ?? 0).toLocaleString(undefined, { maximumFractionDigits: 4 })
+                        } ${swapDirection === 'buy' ? 'SOL' : selectedToken?.symbol || ''}`}
+                    <button
+                      type="button"
+                      className="max-btn"
+                      onClick={() => {
+                        if (maxAmount > 0) {
+                          const val = swapDirection === 'buy' ? Math.max(0, maxAmount - 0.01) : maxAmount;
+                          setSwapAmount(val.toString());
+                        }
+                      }}
+                      disabled={maxAmount <= 0}
+                    >
+                      MAX
+                    </button>
+                  </span>
+                )}
+              </div>
+
+              <div className="amount-input-row">
+                <input
+                  type="number"
+                  className="amount-input"
+                  placeholder={swapDirection === 'buy' ? 'Enter SOL amount' : `Enter ${selectedToken?.symbol} amount`}
+                  value={swapAmount}
+                  onChange={(e) => setSwapAmount(e.target.value)}
+                  min="0"
+                  step="any"
+                />
+                <div className="input-currency">
+                  {swapDirection === 'buy' ? 'SOL' : selectedToken?.symbol || ''}
+                </div>
+              </div>
+
               <button
                 className="swap-btn"
                 onClick={handleSwap}
@@ -454,30 +531,37 @@ const TokenInfo: React.FC = () => {
             </div>
           </div>
 
+          {/* CREATED POOL CARD */}
+          {poolsWithToken.length > 0 && (
+            <div className="pool-created-panel">
+              <div className="panel-header">CREATED POOL</div>
+              <div className="pool-created-body">
+                {poolsWithToken.map((pool: any, idx: number) => {
+                  const isTokenA = pool.tokenA === selectedTokenForDetails;
+                  const decA = isTokenA ? tokenDecimals : 9;
+                  const decB = isTokenA ? 9 : tokenDecimals;
+                  const reserveA = Number(pool.reserveA || 0) / Math.pow(10, decA);
+                  const reserveB = Number(pool.reserveB || 0) / Math.pow(10, decB);
+                  return (
+                    <div key={idx} className="pool-created-item">
+                      <div className="pool-created-pair">{pool.symbolA}/{pool.symbolB}</div>
+                      <div className="pool-created-address mono">{pool.poolAddress}</div>
+                      <div className="pool-created-reserves">
+                        <span>{reserveA.toLocaleString()} {pool.symbolA}</span>
+                        <span>{reserveB.toLocaleString()} {pool.symbolB}</span>
+                      </div>
+                      <div className="pool-created-fee">Fee: {(pool.fee || 0) / 100}%</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* ORDER BOOK */}
           <div className="orderbook-panel">
             <div className="panel-header">ORDER BOOK</div>
             <div className="orderbook-body">
-              {poolsWithToken.length > 0 && (
-                <div className="orderbook-section">
-                  <div className="orderbook-section-title">POOL RESERVES</div>
-                  {poolsWithToken.map((pool: any, idx: number) => {
-                    const isTokenA = pool.tokenA === selectedTokenForDetails;
-                    const decA = isTokenA ? tokenDecimals : 9;
-                    const decB = isTokenA ? 9 : tokenDecimals;
-                    const reserveA = Number(pool.reserveA || 0) / Math.pow(10, decA);
-                    const reserveB = Number(pool.reserveB || 0) / Math.pow(10, decB);
-                    return (
-                      <div key={idx} className="pool-reserve-row">
-                        <div className="pool-reserve-pair">{pool.symbolA}/{pool.symbolB}</div>
-                        <div className="pool-reserve-values">
-                          <span>{reserveA.toLocaleString()} {pool.symbolA}</span>
-                          <span>{reserveB.toLocaleString()} {pool.symbolB}</span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
               <div className="orderbook-section">
                 <div className="orderbook-section-title">RECENT TRADES</div>
                 {loadingTrades ? (
@@ -505,8 +589,38 @@ const TokenInfo: React.FC = () => {
         </div>
       </div>
 
+      {/* INFO CARD: 24h low/high/change/volume — desktop only */}
+      <div className="info-card-section desktop-only">
+        <div className="info-card-header">TOKEN INFO</div>
+        <div className="info-card-grid">
+          <div className="info-card-item">
+            <span className="info-card-label">24H LOW</span>
+            <span className="info-card-value">{formatPrice(low24h)}</span>
+          </div>
+          <div className="info-card-item">
+            <span className="info-card-label">24H HIGH</span>
+            <span className="info-card-value">{formatPrice(high24h)}</span>
+          </div>
+          <div className="info-card-item">
+            <span className="info-card-label">24H CHANGE</span>
+            <span className={`info-card-value ${change >= 0 ? 'positive' : 'negative'}`}>
+              {formatChange(change)}
+            </span>
+          </div>
+          <div className="info-card-item">
+            <span className="info-card-label">24H VOLUME</span>
+            <span className="info-card-value">
+              {selectedPrice.volume24h > 0
+                ? `$${selectedPrice.volume24h.toLocaleString(undefined, { maximumFractionDigits: 0 })}`
+                : '—'}
+            </span>
+          </div>
+        </div>
+      </div>
+
       <style>{`
         .token-info-page { display: flex; flex-direction: column; width: 100%; min-height: 100vh; background: linear-gradient(135deg, #0f1419 0%, #151d28 100%); color: #e6edf5; }
+        .mobile-header { display: none; }
         .token-info-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; background: rgba(12, 17, 26, 0.95); border-bottom: 1px solid #232a36; gap: 16px; }
         .header-token-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
         .header-logo, .header-logo-placeholder { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
@@ -519,6 +633,7 @@ const TokenInfo: React.FC = () => {
         .header-change { font-size: 12px; font-weight: 600; margin-top: 2px; letter-spacing: 0.5px; }
         .header-change.positive { color: #2ecc71; }
         .header-change.negative { color: #e74c3c; }
+
         .token-info-body { display: grid; grid-template-columns: 300px 1fr 340px; gap: 12px; padding: 12px; flex: 1; min-height: 0; }
         .col-left { display: flex; flex-direction: column; background: rgba(12, 17, 26, 0.9); border: 1px solid #232a36; border-radius: 12px; overflow: hidden; min-height: 0; }
         .col-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; background: linear-gradient(135deg, #0f1419 0%, #0c111a 100%); border-bottom: 1px solid #232a36; font-size: 12px; font-weight: 700; color: #6c9bd2; letter-spacing: 1px; }
@@ -543,14 +658,16 @@ const TokenInfo: React.FC = () => {
         .token-row-change.positive { color: #2ecc71; }
         .token-row-change.negative { color: #e74c3c; }
         .list-empty { text-align: center; padding: 40px 16px; color: #5a6e8a; font-size: 12px; }
+
         .col-center { display: flex; flex-direction: column; background: rgba(12, 17, 26, 0.9); border: 1px solid #232a36; border-radius: 12px; overflow: hidden; min-height: 0; }
         .chart-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; background: linear-gradient(135deg, #0f1419 0%, #0c111a 100%); border-bottom: 1px solid #232a36; font-size: 12px; font-weight: 700; color: #6c9bd2; letter-spacing: 1px; }
         .chart-pair { font-size: 12px; color: #6fcf97; }
         .chart-wrapper { flex: 1; min-height: 0; background: #0c111a; }
         .chart-iframe { width: 100%; height: 100%; min-height: 400px; border: none; }
         .chart-empty { display: flex; align-items: center; justify-content: center; height: 100%; color: #5a6e8a; font-size: 14px; }
+
         .col-right { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; }
-        .swap-panel, .orderbook-panel { background: rgba(12, 17, 26, 0.9); border: 1px solid #232a36; border-radius: 12px; overflow: hidden; flex-shrink: 0; }
+        .swap-panel, .pool-created-panel, .orderbook-panel { background: rgba(12, 17, 26, 0.9); border: 1px solid #232a36; border-radius: 12px; overflow: hidden; flex-shrink: 0; }
         .panel-header { padding: 12px 14px; background: linear-gradient(135deg, #0f1419 0%, #0c111a 100%); border-bottom: 1px solid #232a36; font-size: 12px; font-weight: 700; color: #6c9bd2; letter-spacing: 1px; }
         .swap-body { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
         .swap-direction-tabs { display: flex; gap: 6px; }
@@ -558,19 +675,34 @@ const TokenInfo: React.FC = () => {
         .swap-tab.active { background: rgba(108, 155, 210, 0.2); border-color: #6c9bd2; color: #6c9bd2; }
         .swap-tab:first-child.active { background: rgba(46, 204, 113, 0.15); border-color: #2ecc71; color: #2ecc71; }
         .swap-tab:last-child.active { background: rgba(231, 76, 60, 0.15); border-color: #e74c3c; color: #e74c3c; }
-        .swap-input { width: 100%; padding: 10px 12px; background: #0a0e15; border: 1px solid #232a36; border-radius: 6px; color: #e6edf5; font-size: 13px; }
-        .swap-input:focus { outline: none; border-color: #6c9bd2; }
+
+        .amount-label-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        .amount-label { font-size: 11px; font-weight: 700; color: #8e9bae; letter-spacing: 1px; }
+        .balance-hint { font-size: 10px; color: #8e9bae; display: flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+        .max-btn { padding: 2px 6px; background: rgba(108, 155, 210, 0.15); border: 1px solid #6c9bd2; border-radius: 4px; color: #6c9bd2; font-size: 9px; font-weight: 700; cursor: pointer; }
+        .max-btn:hover:not(:disabled) { background: rgba(108, 155, 210, 0.3); }
+        .max-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .amount-input-row { display: flex; align-items: center; gap: 8px; background: #0a0e15; border: 1px solid #232a36; border-radius: 6px; padding: 0 10px; }
+        .amount-input-row:focus-within { border-color: #6c9bd2; box-shadow: 0 0 0 2px rgba(108, 155, 210, 0.1); }
+        .amount-input { flex: 1; border: none; background: transparent; color: #e6edf5; font-size: 13px; padding: 10px 0; }
+        .amount-input:focus { outline: none; }
+        .input-currency { font-size: 11px; font-weight: 700; color: #6c9bd2; letter-spacing: 1px; flex-shrink: 0; }
         .swap-btn { padding: 11px; background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%); border: none; border-radius: 6px; color: white; font-size: 12px; font-weight: 700; cursor: pointer; letter-spacing: 1px; }
         .swap-btn:disabled { opacity: 0.5; cursor: not-allowed; }
         .swap-status { font-size: 11px; color: #8e9bae; text-align: center; word-break: break-all; }
         .swap-warning { font-size: 11px; color: #f39c12; text-align: center; padding: 8px; background: rgba(243, 156, 18, 0.1); border-radius: 6px; border-left: 3px solid #f39c12; }
+
+        .pool-created-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+        .pool-created-item { background: #0a0e15; border: 1px solid #1e2a3a; border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
+        .pool-created-pair { font-size: 12px; font-weight: 700; color: #6c9bd2; }
+        .pool-created-address { font-size: 10px; color: #8e9bae; word-break: break-all; }
+        .pool-created-reserves { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: #c9d4e3; margin-top: 4px; }
+        .pool-created-fee { font-size: 10px; color: #6fcf97; font-weight: 600; }
+
         .orderbook-body { padding: 12px 14px; }
         .orderbook-section { margin-bottom: 16px; }
         .orderbook-section:last-child { margin-bottom: 0; }
         .orderbook-section-title { font-size: 10px; font-weight: 700; color: #8e9bae; letter-spacing: 1px; margin-bottom: 8px; }
-        .pool-reserve-row { padding: 8px; background: #0a0e15; border-radius: 6px; margin-bottom: 6px; }
-        .pool-reserve-pair { font-size: 11px; font-weight: 600; color: #6c9bd2; margin-bottom: 4px; }
-        .pool-reserve-values { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: #c9d4e3; }
         .trades-list { display: flex; flex-direction: column; gap: 4px; max-height: 200px; overflow-y: auto; }
         .trade-row { display: grid; grid-template-columns: 14px 1fr 64px; align-items: center; gap: 6px; padding: 5px 6px; background: #0a0e15; border-radius: 4px; font-size: 10px; }
         .trade-status.success { color: #2ecc71; }
@@ -578,16 +710,104 @@ const TokenInfo: React.FC = () => {
         .trade-sig { font-family: 'Courier New', monospace; color: #8e9bae; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .trade-time { color: #5a6e8a; text-align: right; }
         .orderbook-empty { text-align: center; color: #5a6e8a; font-size: 11px; padding: 20px 0; }
+
+        .info-card-section { margin: 0 12px 12px; background: rgba(12, 17, 26, 0.9); border: 1px solid #232a36; border-radius: 12px; overflow: hidden; }
+        .info-card-header { padding: 12px 16px; background: linear-gradient(135deg, #0f1419 0%, #0c111a 100%); border-bottom: 1px solid #232a36; font-size: 12px; font-weight: 700; color: #6c9bd2; letter-spacing: 1px; }
+        .info-card-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; }
+        .info-card-item { padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; border-right: 1px solid #1e2a3a; }
+        .info-card-item:last-child { border-right: none; }
+        .info-card-label { font-size: 10px; font-weight: 700; color: #8e9bae; letter-spacing: 1px; }
+        .info-card-value { font-size: 15px; font-weight: 700; color: #e6edf5; font-variant-numeric: tabular-nums; }
+        .info-card-value.positive { color: #2ecc71; }
+        .info-card-value.negative { color: #e74c3c; }
+
         .token-list::-webkit-scrollbar, .trades-list::-webkit-scrollbar, .col-right::-webkit-scrollbar { width: 5px; }
         .token-list::-webkit-scrollbar-thumb, .trades-list::-webkit-scrollbar-thumb, .col-right::-webkit-scrollbar-thumb { background: #232a36; border-radius: 3px; }
+
+        /* MOBILE */
         @media (max-width: 1024px) {
-          .token-info-body { grid-template-columns: 1fr; gap: 12px; }
-          .col-left { max-height: 300px; }
+          .desktop-only { display: none !important; }
+
+          .mobile-header {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 12px;
+            padding: 16px 12px;
+            background: rgba(12, 17, 26, 0.95);
+            border-bottom: 1px solid #232a36;
+          }
+          .mobile-banner h1 {
+            margin: 0;
+            font-size: 28px;
+            font-weight: 900;
+            color: #6c9bd2;
+            letter-spacing: 4px;
+            text-transform: uppercase;
+            text-align: center;
+            text-shadow: 0 0 12px rgba(108, 155, 210, 0.5);
+          }
+          .mobile-marquee {
+            width: 100%;
+            overflow: hidden;
+            background: linear-gradient(90deg, rgba(108, 155, 210, 0.15), rgba(108, 155, 210, 0.05), rgba(108, 155, 210, 0.15));
+            border-top: 1px solid #232a36;
+            border-bottom: 1px solid #232a36;
+            padding: 6px 0;
+          }
+          .mobile-marquee-track {
+            display: inline-flex;
+            white-space: nowrap;
+            animation: marquee 20s linear infinite;
+            font-size: 11px;
+            font-weight: 700;
+            color: #6c9bd2;
+            letter-spacing: 1px;
+          }
+          .mobile-marquee-track span { padding-right: 40px; }
+          @keyframes marquee {
+            0% { transform: translateX(0); }
+            100% { transform: translateX(-33.333%); }
+          }
+          .mobile-search-wrap { width: 100%; padding: 0 4px; }
+          .mobile-search-input {
+            width: 100%;
+            padding: 12px 14px;
+            background: #0a0e15;
+            border: 1px solid #232a36;
+            border-radius: 8px;
+            color: #e6edf5;
+            font-size: 13px;
+          }
+          .mobile-search-input:focus { outline: none; border-color: #6c9bd2; }
+          .mobile-fees { display: flex; align-items: center; justify-content: center; padding: 10px 20px; }
+          .mobile-fees-glow {
+            padding: 8px 24px;
+            background: linear-gradient(135deg, rgba(111, 207, 151, 0.15), rgba(108, 155, 210, 0.15));
+            border: 1px solid #6fcf97;
+            border-radius: 20px;
+            animation: feesPulse 1.5s ease-in-out infinite;
+          }
+          .mobile-fees-text { font-size: 14px; font-weight: 900; color: #6fcf97; letter-spacing: 2px; text-shadow: 0 0 8px rgba(111, 207, 151, 0.5); }
+          @keyframes feesPulse {
+            0%, 100% { transform: scale(1); box-shadow: 0 0 12px rgba(111, 207, 151, 0.3); }
+            50% { transform: scale(1.05); box-shadow: 0 0 20px rgba(111, 207, 151, 0.6); }
+          }
+
+          /* MOBILE: single column, in this exact order: list → chart → swap+pool+orderbook */
+          .token-info-body {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            padding: 12px;
+          }
+          .col-left { order: 1; max-height: 300px; }
+          .col-center { order: 2; }
+          .col-right { order: 3; overflow-y: visible; }
           .chart-iframe { min-height: 350px; }
-          .col-right { overflow-y: visible; }
         }
+
         @media (max-width: 600px) {
-          .token-info-header { flex-direction: column; align-items: flex-start; gap: 8px; }
           .header-price-wrap { text-align: left; }
           .header-price { font-size: 18px; }
         }
