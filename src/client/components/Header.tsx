@@ -24,6 +24,7 @@ type SigningPrompt = { open: () => void; cancel: () => void };
 // ============================================================
 
 const FIXORIUM_WALLET_URL = 'https://wallet.fixorium.com.pk';
+const FIXORIUM_NETWORK = 'devnet';
 
 class FixoriumWalletConnector {
   private publicKey: string | null = null;
@@ -141,6 +142,7 @@ class FixoriumWalletConnector {
       const params = new URLSearchParams();
       params.append('requestId', requestId);
       params.append('action', 'connect');
+      params.append('network', FIXORIUM_NETWORK);
       params.append('appName', 'Max Fixorium App');
       params.append('appUrl', window.location.origin);
       params.append('callbackUrl', window.location.origin + '/callback');
@@ -149,6 +151,7 @@ class FixoriumWalletConnector {
 
       console.log('🔗 Opening Fixorium Wallet...');
       console.log('   • Request ID:', requestId);
+      console.log('   • Network:', FIXORIUM_NETWORK);
       console.log('   • Web URL:', webUrl);
 
       this.popupWindow = window.open(
@@ -246,6 +249,7 @@ class FixoriumWalletConnector {
       params.append('requestId', requestId);
       params.append('action', 'signTransaction');
       params.append('transaction', transactionBase64);
+      params.append('network', FIXORIUM_NETWORK);
       params.append('appName', 'Max Fixorium App');
       params.append('appUrl', window.location.origin);
       params.append('callbackUrl', window.location.origin + '/callback');
@@ -319,6 +323,7 @@ class FixoriumWalletConnector {
       params.append('requestId', requestId);
       params.append('action', 'signMessage');
       params.append('message', btoa(binary));
+      params.append('network', FIXORIUM_NETWORK);
       params.append('appName', 'Max Fixorium App');
       params.append('appUrl', window.location.origin);
       params.append('callbackUrl', window.location.origin + '/callback');
@@ -327,6 +332,7 @@ class FixoriumWalletConnector {
 
       console.log('✍️ Opening Fixorium Wallet for message signing...');
       console.log('   • Request ID:', requestId);
+      console.log('   • Network:', FIXORIUM_NETWORK);
 
       this.popupWindow = window.open(
         webUrl,
@@ -620,7 +626,6 @@ const Header: React.FC = () => {
     return `${address.slice(0, 28)}...`;
   };
 
-  // Three nav items: Deploy, Swap, Tokens
   const navItems: { id: PageType; label: string; icon: 'deploy' | 'swap' | 'tokens' }[] = [
     { id: 'deploy', label: 'Deploy', icon: 'deploy' },
     { id: 'swap', label: 'Swap', icon: 'swap' },
