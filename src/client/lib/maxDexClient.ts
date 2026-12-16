@@ -142,7 +142,7 @@ export class MaxDexClient {
     throw new Error('Address is not owned by an SPL token program');
   }
 
-  // ---- deployToken: SPL mint only. Metadata is attached via attachMetadata() ----
+  // ---- deployToken: SPL mint + Metaplex metadata in one transaction ----
 
   async deployToken(
     name: string,
@@ -194,9 +194,10 @@ export class MaxDexClient {
       ...metadataInstructions,
     ];
 
-    for (let attempt = 0; attempt < 3; attempt++) {
+    const MAX_ATTEMPTS = 5;
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       const { blockhash, lastValidBlockHeight } =
-        await this.connection.getLatestBlockhash('confirmed');
+        await this.connection.getLatestBlockhash('finalized');
 
       const tx = new Transaction({
         feePayer: authority,
@@ -210,7 +211,8 @@ export class MaxDexClient {
       try {
         const raw = signed.serialize();
         const signature = await this.connection.sendRawTransaction(raw, {
-          skipPreflight: false,
+          skipPreflight: attempt > 0,
+          preflightCommitment: 'finalized',
           maxRetries: 2,
         });
 
@@ -228,8 +230,8 @@ export class MaxDexClient {
           msg.includes('BlockhashNotFound') ||
           msg.includes('block height exceeded');
 
-        if (isBlockhashError && attempt < 2) {
-          console.warn(`[deployToken] blockhash expired, retrying (${attempt + 1}/3)`);
+        if (isBlockhashError && attempt < MAX_ATTEMPTS - 1) {
+          console.warn(`[deployToken] blockhash expired, retrying (${attempt + 1}/${MAX_ATTEMPTS})`);
           continue;
         }
 
@@ -243,7 +245,7 @@ export class MaxDexClient {
     throw new Error('Token deployment failed: blockhash kept expiring during signing');
   }
 
-  // ---- attachMetadata: backend builds tx, browser wallet signs ----
+  // ---- attachMetadata: standalone (for retrying metadata on an existing mint) ----
 
   private async fetchMetadataInstructions(
     mint: PublicKey,
@@ -255,9 +257,17 @@ export class MaxDexClient {
     const tx = await this.fetchMetadataTransaction(mint, name, symbol, uri, network);
     if (tx instanceof VersionedTransaction) {
       const msg = TransactionMessage.decompile(tx.message);
-      return msg.instructions;
+      return msg.instructions.map((ix) => ({
+        programId: ix.programId,
+        keys: ix.keys,
+        data: ix.data,
+      })) as TransactionInstruction[];
     }
-    return tx.instructions;
+    return tx.instructions.map((ix) => ({
+      programId: ix.programId,
+      keys: ix.keys,
+      data: ix.data,
+    })) as TransactionInstruction[];
   }
 
   private async fetchMetadataTransaction(
@@ -311,6 +321,7 @@ export class MaxDexClient {
     const raw = signed.serialize();
     const signature = await this.connection.sendRawTransaction(raw, {
       skipPreflight: false,
+      preflightCommitment: 'finalized',
       maxRetries: 2,
     });
     await this.connection.confirmTransaction(signature, 'confirmed');
