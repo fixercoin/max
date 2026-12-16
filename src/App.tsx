@@ -3,11 +3,12 @@ import Header from './client/components/Header';
 import DeployTokenPage from './client/lib/pages/DeployTokenPage';
 import SwapRouterPage from './client/lib/pages/SwapRouterPage';
 import TokenInfo from './client/lib/pages/TokenInfo';
+import TokenDetailsPage from './client/lib/pages/TokenDetailsPage';
 import { AppContext, AppContextType } from './client/context/AppContext';
 import { MaxDexClient } from './client/lib/maxDexClient';
 import { Connection } from '@solana/web3.js';
 
-export type PageType = 'deploy' | 'swap' | 'tokens';
+export type PageType = 'deploy' | 'swap' | 'tokens' | 'tokenDetail';
 
 const DEVNET_RPC = 'https://devnet.helius-rpc.com/?api-key=5b23be01-d173-442f-b05a-f923a192e8b2';
 
@@ -21,9 +22,13 @@ const App: React.FC = () => {
 
   useEffect(() => {
     const savedTokens = localStorage.getItem('MAX_deployed');
-    if (savedTokens) { try { setDeployedTokens(JSON.parse(savedTokens)); } catch (e) { console.error(e); } }
+    if (savedTokens) {
+      try { setDeployedTokens(JSON.parse(savedTokens)); } catch (e) { console.error(e); }
+    }
     const savedPools = localStorage.getItem('MAX_pools');
-    if (savedPools) { try { setPools(JSON.parse(savedPools)); } catch (e) { console.error(e); } }
+    if (savedPools) {
+      try { setPools(JSON.parse(savedPools)); } catch (e) { console.error(e); }
+    }
   }, []);
 
   useEffect(() => {
@@ -62,6 +67,8 @@ const App: React.FC = () => {
         return <SwapRouterPage />;
       case 'tokens':
         return <TokenInfo />;
+      case 'tokenDetail':
+        return <TokenDetailsPage />;
       default:
         return null;
     }
