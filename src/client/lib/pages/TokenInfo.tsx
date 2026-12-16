@@ -31,7 +31,6 @@ const TokenInfo: React.FC = () => {
     deployedTokens,
     selectedTokenForDetails,
     setSelectedTokenForDetails,
-    setCurrentPage,
     dexClient,
     pools,
     wallet,
@@ -47,6 +46,7 @@ const TokenInfo: React.FC = () => {
   const [solBalance, setSolBalance] = useState<number | null>(null);
   const [tokenBalance, setTokenBalance] = useState<number | null>(null);
   const [loadingBalance, setLoadingBalance] = useState(false);
+  const [copiedAddress, setCopiedAddress] = useState(false);
 
   const tokenMints = useMemo(
     () => [...deployedTokens.map((t) => t.mint), SOL_MINT],
@@ -158,14 +158,16 @@ const TokenInfo: React.FC = () => {
     ? computePrice(selectedToken)
     : { price: 0, change24h: 0, volume24h: 0, source: 'none' as const };
 
+  const priceNow = selectedPrice.price;
+  const change = selectedPrice.change24h;
+  const high24h = priceNow > 0 ? priceNow * (1 + Math.max(change, 0) / 100) : 0;
+  const low24h = priceNow > 0 ? priceNow * (1 - Math.max(-change, 0) / 100) : 0;
+
   const tokenDecimals = selectedToken?.decimals ?? 6;
 
-  // ---- Bonding curve progress ----
-  // Min = SOL deposited when pool was created (initial SOL reserve target)
-  // Max = graduation threshold (e.g. 85 SOL on pump.fun-style; configurable)
-  // The current SOL reserve in the pool determines progress.
-  const BONDING_CURVE_MIN_SOL = 1;   // initial SOL liquidity in the pool
-  const BONDING_CURVE_MAX_SOL = 85;  // graduation threshold
+  // ---- Bonding curve ----
+  const BONDING_CURVE_MIN_SOL = 1;
+  const BONDING_CURVE_MAX_SOL = 85;
 
   const currentSolReserve = useMemo(() => {
     if (!solPool || !selectedTokenForDetails) return 0;
@@ -316,9 +318,9 @@ const TokenInfo: React.FC = () => {
     }
   };
 
-  const handleTokenClick = (mint: string) => {
+  // Token click — select in place (no navigation)
+  const handleTokenSelect = (mint: string) => {
     setSelectedTokenForDetails(mint);
-    setCurrentPage('tokenDetail');
   };
 
   const formatPrice = (p: number): string => {
@@ -335,11 +337,23 @@ const TokenInfo: React.FC = () => {
     return `${c >= 0 ? '+' : ''}${c.toFixed(2)}%`;
   };
 
+  const shortAddress = (addr: string): string => {
+    if (!addr || addr.length <= 12) return addr;
+    return `${addr.slice(0, 4)}...${addr.slice(-4)}`;
+  };
+
+  const handleCopyAddress = () => {
+    if (!selectedToken) return;
+    navigator.clipboard.writeText(selectedToken.mint);
+    setCopiedAddress(true);
+    setTimeout(() => setCopiedAddress(false), 1500);
+  };
+
   const maxAmount = swapDirection === 'buy' ? solBalance ?? 0 : tokenBalance ?? 0;
 
   return (
     <div className="token-info-page">
-      {/* MOBILE: marquee + search + token list (no banner, no pulsing 0 FEES) */}
+      {/* MOBILE: marquee + search + token list */}
       <div className="mobile-header">
         <div className="mobile-marquee">
           <div className="mobile-marquee-track">
@@ -369,7 +383,7 @@ const TokenInfo: React.FC = () => {
               <div
                 key={token.mint}
                 className={`mobile-token-row ${selectedTokenForDetails === token.mint ? 'active' : ''}`}
-                onClick={() => handleTokenClick(token.mint)}
+                onClick={() => handleTokenSelect(token.mint)}
               >
                 <div className="mobile-token-rank">{idx + 1}</div>
                 {token.logo ? (
@@ -397,30 +411,68 @@ const TokenInfo: React.FC = () => {
         </div>
       </div>
 
-      {/* DESKTOP: full 3-column layout — no info card */}
+      {/* DESKTOP: full 3-column layout */}
       <div className="desktop-layout">
+        {/* NEW DESKTOP TOKEN HEADER */}
         <div className="token-info-header">
-          <div className="header-token-left">
-            {selectedToken?.logo ? (
-              <img src={selectedToken.logo} alt={selectedToken.symbol} className="header-logo" />
-            ) : (
-              <div className="header-logo-placeholder">
-                {selectedToken?.symbol?.substring(0, 2) || '?'}
+          <div className="header-row">
+            {/* LEFT */}
+            <div className="header-left-group">
+              <div className="header-token-identity">
+                {selectedToken?.logo ? (
+                  <img src={selectedToken.logo} alt={selectedToken.symbol} className="header-logo" />
+                ) : (
+                  <div className="header-logo-placeholder">
+                    {selectedToken?.symbol?.substring(0, 2) || '?'}
+                  </div>
+                )}
+                <div className="header-token-text">
+                  <div className="header-token-symbol">{selectedToken?.symbol || '—'}</div>
+                  <div className="header-token-name">{selectedToken?.name || 'Select token'}</div>
+                </div>
               </div>
-            )}
-            <div className="header-token-text">
-              <div className="header-token-name">{selectedToken?.name || 'Select token'}</div>
-              <div className="header-token-symbol">{selectedToken?.symbol}</div>
+
+              <div className="header-price-stack">
+                <div className="header-price-line">
+                  <span className="header-price">{formatPrice(selectedPrice.price)}</span>
+                  <span className={`header-change ${selectedPrice.change24h >= 0 ? 'positive' : 'negative'}`}>
+                    {selectedPrice.source === 'pool'
+                      ? 'AMM SPOT'
+                      : selectedPrice.source === 'dexscreener'
+                        ? `${formatChange(selectedPrice.change24h)} 24h`
+                        : 'NO PRICE DATA'}
+                  </span>
+                </div>
+
+                {selectedToken && (
+                  <div className="header-contract-line">
+                    <span className="contract-address">
+                      {shortAddress(selectedToken.mint)}
+                    </span>
+                    <button
+                      className="contract-copy-btn"
+                      onClick={handleCopyAddress}
+                      title={`Copy full address: ${selectedToken.mint}`}
+                    >
+                      {copiedAddress ? 'COPIED' : 'COPY'}
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-          <div className="header-price-wrap">
-            <div className="header-price">{formatPrice(selectedPrice.price)}</div>
-            <div className={`header-change ${selectedPrice.change24h >= 0 ? 'positive' : 'negative'}`}>
-              {selectedPrice.source === 'pool'
-                ? 'AMM SPOT'
-                : selectedPrice.source === 'dexscreener'
-                  ? `${formatChange(selectedPrice.change24h)} 24h`
-                  : 'NO PRICE DATA'}
+
+            {/* RIGHT */}
+            <div className="header-right-group">
+              <div className="header-high-low">
+                <div className="high-low-item">
+                  <span className="high-low-label">24H HIGH</span>
+                  <span className="high-low-value">{formatPrice(high24h)}</span>
+                </div>
+                <div className="high-low-item">
+                  <span className="high-low-label">24H LOW</span>
+                  <span className="high-low-value">{formatPrice(low24h)}</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -449,7 +501,7 @@ const TokenInfo: React.FC = () => {
                   <div
                     key={token.mint}
                     className={`token-row ${selectedTokenForDetails === token.mint ? 'active' : ''}`}
-                    onClick={() => handleTokenClick(token.mint)}
+                    onClick={() => handleTokenSelect(token.mint)}
                   >
                     <div className="token-row-rank">{idx + 1}</div>
                     <div className="token-row-main">
@@ -540,7 +592,6 @@ const TokenInfo: React.FC = () => {
                   </div>
                 </div>
 
-                {/* BALANCE UNDER INPUT */}
                 {wallet && (
                   <div className="balance-under-input">
                     <span className="balance-text">
@@ -586,7 +637,6 @@ const TokenInfo: React.FC = () => {
               </div>
             </div>
 
-            {/* BONDING CURVE POSITION */}
             <div className="bonding-panel">
               <div className="panel-header">BONDING CURVE</div>
               <div className="bonding-body">
@@ -627,7 +677,6 @@ const TokenInfo: React.FC = () => {
               </div>
             </div>
 
-            {/* ORDER BOOK */}
             <div className="orderbook-panel">
               <div className="panel-header">ORDER BOOK</div>
               <div className="orderbook-body">
@@ -665,20 +714,148 @@ const TokenInfo: React.FC = () => {
         .mobile-header { display: none; }
         .desktop-layout { display: flex; flex-direction: column; width: 100%; }
 
-        /* ---- DESKTOP HEADER ---- */
-        .token-info-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; background: rgba(12, 17, 26, 0.95); border-bottom: 1px solid #232a36; gap: 16px; }
-        .header-token-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
-        .header-logo, .header-logo-placeholder { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
-        .header-logo-placeholder { background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%); display: flex; align-items: center; justify-content: center; color: white; font-weight: 700; font-size: 15px; }
-        .header-token-text { min-width: 0; }
-        .header-token-name { font-size: 16px; font-weight: 700; color: #e6edf5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .header-token-symbol { font-size: 12px; color: #8e9bae; }
-        .header-price-wrap { text-align: right; flex-shrink: 0; }
-        .header-price { font-size: 22px; font-weight: 700; color: #6fcf97; font-variant-numeric: tabular-nums; }
-        .header-change { font-size: 12px; font-weight: 600; margin-top: 2px; letter-spacing: 0.5px; }
+        /* ---- NEW DESKTOP TOKEN HEADER ---- */
+        .token-info-header {
+          padding: 16px 20px;
+          background: rgba(12, 17, 26, 0.95);
+          border-bottom: 1px solid #232a36;
+        }
+        .header-row {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: 20px;
+        }
+        .header-left-group {
+          display: flex;
+          align-items: center;
+          gap: 20px;
+          min-width: 0;
+          flex: 1;
+        }
+        .header-token-identity {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          flex-shrink: 0;
+        }
+        .header-logo, .header-logo-placeholder {
+          width: 48px;
+          height: 48px;
+          border-radius: 50%;
+          object-fit: cover;
+          flex-shrink: 0;
+        }
+        .header-logo-placeholder {
+          background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: white;
+          font-weight: 700;
+          font-size: 16px;
+        }
+        .header-token-text {
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+          min-width: 0;
+        }
+        .header-token-symbol {
+          font-size: 18px;
+          font-weight: 800;
+          color: #e6edf5;
+          letter-spacing: 1px;
+        }
+        .header-token-name {
+          font-size: 11px;
+          color: #8e9bae;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .header-price-stack {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          min-width: 0;
+        }
+        .header-price-line {
+          display: flex;
+          align-items: baseline;
+          gap: 10px;
+        }
+        .header-price {
+          font-size: 22px;
+          font-weight: 800;
+          color: #6fcf97;
+          font-variant-numeric: tabular-nums;
+        }
+        .header-change {
+          font-size: 12px;
+          font-weight: 700;
+          letter-spacing: 0.5px;
+        }
         .header-change.positive { color: #2ecc71; }
         .header-change.negative { color: #e74c3c; }
 
+        .header-contract-line {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+        .contract-address {
+          font-family: 'Courier New', monospace;
+          font-size: 11px;
+          color: #8e9bae;
+          letter-spacing: 0.5px;
+        }
+        .contract-copy-btn {
+          padding: 3px 8px;
+          background: rgba(108, 155, 210, 0.15);
+          border: 1px solid #6c9bd2;
+          border-radius: 4px;
+          color: #6c9bd2;
+          font-size: 9px;
+          font-weight: 700;
+          cursor: pointer;
+          letter-spacing: 0.5px;
+          transition: all 0.2s;
+        }
+        .contract-copy-btn:hover {
+          background: rgba(108, 155, 210, 0.3);
+        }
+
+        .header-right-group {
+          flex-shrink: 0;
+        }
+        .header-high-low {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          text-align: right;
+        }
+        .high-low-item {
+          display: flex;
+          align-items: baseline;
+          gap: 8px;
+          justify-content: flex-end;
+        }
+        .high-low-label {
+          font-size: 10px;
+          font-weight: 700;
+          color: #8e9bae;
+          letter-spacing: 1px;
+        }
+        .high-low-value {
+          font-size: 13px;
+          font-weight: 700;
+          color: #e6edf5;
+          font-variant-numeric: tabular-nums;
+        }
+
+        /* ---- Body ---- */
         .token-info-body { display: grid; grid-template-columns: 300px 1fr 340px; gap: 12px; padding: 12px; flex: 1; min-height: 0; }
         .col-left { display: flex; flex-direction: column; background: rgba(12, 17, 26, 0.9); border: 1px solid #232a36; border-radius: 12px; overflow: hidden; min-height: 0; }
         .col-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; background: linear-gradient(135deg, #0f1419 0%, #0c111a 100%); border-bottom: 1px solid #232a36; font-size: 12px; font-weight: 700; color: #6c9bd2; letter-spacing: 1px; }
@@ -729,30 +906,9 @@ const TokenInfo: React.FC = () => {
         .amount-input:focus { outline: none; }
         .input-currency { font-size: 11px; font-weight: 700; color: #6c9bd2; letter-spacing: 1px; flex-shrink: 0; }
 
-        /* Balance under input */
-        .balance-under-input {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          gap: 8px;
-          margin-top: -4px;
-        }
-        .balance-text {
-          font-size: 11px;
-          color: #8e9bae;
-          font-variant-numeric: tabular-nums;
-        }
-        .max-btn {
-          padding: 3px 8px;
-          background: rgba(108, 155, 210, 0.15);
-          border: 1px solid #6c9bd2;
-          border-radius: 4px;
-          color: #6c9bd2;
-          font-size: 10px;
-          font-weight: 700;
-          cursor: pointer;
-          letter-spacing: 0.5px;
-        }
+        .balance-under-input { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: -4px; }
+        .balance-text { font-size: 11px; color: #8e9bae; font-variant-numeric: tabular-nums; }
+        .max-btn { padding: 3px 8px; background: rgba(108, 155, 210, 0.15); border: 1px solid #6c9bd2; border-radius: 4px; color: #6c9bd2; font-size: 10px; font-weight: 700; cursor: pointer; letter-spacing: 0.5px; }
         .max-btn:hover:not(:disabled) { background: rgba(108, 155, 210, 0.3); }
         .max-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
@@ -761,36 +917,15 @@ const TokenInfo: React.FC = () => {
         .swap-status { font-size: 11px; color: #8e9bae; text-align: center; word-break: break-all; }
         .swap-warning { font-size: 11px; color: #f39c12; text-align: center; padding: 8px; background: rgba(243, 156, 18, 0.1); border-radius: 6px; border-left: 3px solid #f39c12; }
 
-        /* Bonding curve */
         .bonding-body { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
         .bonding-stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
         .bonding-stat { background: #0a0e15; border: 1px solid #1e2a3a; border-radius: 6px; padding: 8px; text-align: center; }
         .bonding-stat-label { display: block; font-size: 9px; font-weight: 700; color: #8e9bae; letter-spacing: 1px; margin-bottom: 4px; }
         .bonding-stat-value { display: block; font-size: 12px; font-weight: 700; color: #e6edf5; font-variant-numeric: tabular-nums; }
 
-        .bonding-bar-track {
-          width: 100%;
-          height: 12px;
-          background: #0a0e15;
-          border: 1px solid #232a36;
-          border-radius: 6px;
-          overflow: hidden;
-          position: relative;
-        }
-        .bonding-bar-fill {
-          height: 100%;
-          background: linear-gradient(90deg, #6c9bd2 0%, #6fcf97 100%);
-          border-radius: 6px;
-          transition: width 0.3s ease-out;
-          box-shadow: 0 0 10px rgba(111, 207, 151, 0.5);
-        }
-        .bonding-progress-row {
-          display: flex;
-          justify-content: space-between;
-          gap: 8px;
-          font-size: 10px;
-          font-weight: 700;
-        }
+        .bonding-bar-track { width: 100%; height: 12px; background: #0a0e15; border: 1px solid #232a36; border-radius: 6px; overflow: hidden; position: relative; }
+        .bonding-bar-fill { height: 100%; background: linear-gradient(90deg, #6c9bd2 0%, #6fcf97 100%); border-radius: 6px; transition: width 0.3s ease-out; box-shadow: 0 0 10px rgba(111, 207, 151, 0.5); }
+        .bonding-progress-row { display: flex; justify-content: space-between; gap: 8px; font-size: 10px; font-weight: 700; }
         .bonding-progress-text { color: #6fcf97; }
         .bonding-remaining-text { color: #8e9bae; }
 
@@ -809,7 +944,7 @@ const TokenInfo: React.FC = () => {
         .token-list::-webkit-scrollbar, .trades-list::-webkit-scrollbar, .col-right::-webkit-scrollbar { width: 5px; }
         .token-list::-webkit-scrollbar-thumb, .trades-list::-webkit-scrollbar-thumb, .col-right::-webkit-scrollbar-thumb { background: #232a36; border-radius: 3px; }
 
-        /* ---- MOBILE (≤ 1024px) ---- */
+        /* ---- MOBILE ---- */
         @media (max-width: 1024px) {
           .desktop-layout { display: none !important; }
 
@@ -846,7 +981,6 @@ const TokenInfo: React.FC = () => {
             100% { transform: translateX(-33.333%); }
           }
 
-          /* SEARCH */
           .mobile-search-wrap { width: 100%; padding: 0 4px; }
           .mobile-search-input {
             width: 100%;
@@ -859,7 +993,6 @@ const TokenInfo: React.FC = () => {
           }
           .mobile-search-input:focus { outline: none; border-color: #6c9bd2; box-shadow: 0 0 0 2px rgba(108, 155, 210, 0.15); }
 
-          /* TOKEN LIST */
           .mobile-token-list {
             width: 100%;
             display: flex;
@@ -869,13 +1002,7 @@ const TokenInfo: React.FC = () => {
             overflow-y: auto;
             padding: 0 4px;
           }
-          .mobile-list-empty {
-            text-align: center;
-            padding: 40px 16px;
-            color: #5a6e8a;
-            font-size: 13px;
-            letter-spacing: 1px;
-          }
+          .mobile-list-empty { text-align: center; padding: 40px 16px; color: #5a6e8a; font-size: 13px; letter-spacing: 1px; }
           .mobile-token-row {
             display: grid;
             grid-template-columns: 22px 32px 1fr auto;
@@ -889,17 +1016,10 @@ const TokenInfo: React.FC = () => {
             transition: all 0.2s;
           }
           .mobile-token-row:hover { border-color: #6c9bd2; }
-          .mobile-token-row.active {
-            background: rgba(108, 155, 210, 0.15);
-            border-color: #6c9bd2;
-          }
+          .mobile-token-row.active { background: rgba(108, 155, 210, 0.15); border-color: #6c9bd2; }
           .mobile-token-rank { font-size: 12px; font-weight: 700; color: #6c9bd2; text-align: center; }
           .mobile-token-logo, .mobile-token-logo-placeholder { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
-          .mobile-token-logo-placeholder {
-            background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%);
-            display: flex; align-items: center; justify-content: center;
-            color: white; font-weight: 700; font-size: 11px;
-          }
+          .mobile-token-logo-placeholder { background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%); display: flex; align-items: center; justify-content: center; color: white; font-weight: 700; font-size: 11px; }
           .mobile-token-text { min-width: 0; }
           .mobile-token-name { font-size: 13px; font-weight: 600; color: #e6edf5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
           .mobile-token-symbol { font-size: 11px; color: #8e9bae; }
