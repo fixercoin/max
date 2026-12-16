@@ -620,13 +620,14 @@ const Header: React.FC = () => {
     return `${address.slice(0, 28)}...`;
   };
 
-  // Only deploy + tokens nav items now
-  const navItems: { id: PageType; label: string; icon: 'deploy' | 'tokens' }[] = [
+  // Three nav items: Deploy, Swap, Tokens
+  const navItems: { id: PageType; label: string; icon: 'deploy' | 'swap' | 'tokens' }[] = [
     { id: 'deploy', label: 'Deploy', icon: 'deploy' },
+    { id: 'swap', label: 'Swap', icon: 'swap' },
     { id: 'tokens', label: 'Tokens', icon: 'tokens' }
   ];
 
-  const renderNavIcon = (iconType: 'deploy' | 'tokens') => {
+  const renderNavIcon = (iconType: 'deploy' | 'swap' | 'tokens') => {
     switch (iconType) {
       case 'deploy':
         return (
@@ -635,6 +636,13 @@ const Header: React.FC = () => {
             <rect x="14" y="3" width="7" height="7"></rect>
             <rect x="14" y="14" width="7" height="7"></rect>
             <rect x="3" y="14" width="7" height="7"></rect>
+          </svg>
+        );
+      case 'swap':
+        return (
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <polyline points="19 12 12 19 5 12"></polyline>
           </svg>
         );
       case 'tokens':
@@ -676,6 +684,12 @@ const Header: React.FC = () => {
             onClick={() => setCurrentPage('deploy')}
           >
             Deploy
+          </button>
+          <button
+            className={`nav-btn ${currentPage === 'swap' ? 'active' : ''}`}
+            onClick={() => setCurrentPage('swap')}
+          >
+            Swap
           </button>
           <button
             className={`nav-btn ${currentPage === 'tokens' ? 'active' : ''}`}
