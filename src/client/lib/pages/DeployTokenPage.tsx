@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { MaxDexClient } from '../maxDexClient';
-import { Connection, PublicKey } from '@solana/web3.js';
+import { Connection } from '@solana/web3.js';
 
-const SOLANA_RPC_ENDPOINTS = { devnet: 'https://api.devnet.solana.com' } as const;
+const SOLANA_RPC_ENDPOINTS = {
+  devnet: 'https://devnet.helius-rpc.com/?api-key=5b23be01-d173-442f-b05a-f923a192e8b2',
+} as const;
+
 const IPFS_UPLOAD_ENDPOINT = '/api/upload-ipfs';
 const ALLOW_DIRECT_PINATA = process.env.REACT_APP_ALLOW_DIRECT_PINATA === 'true';
 const DIRECT_PINATA_JWT = process.env.REACT_APP_PINATA_JWT;
@@ -12,6 +15,7 @@ interface DeploymentResult {
   mint: string;
   tokenInfo: string;
   metadataUri: string;
+  metadataSignature: string;
   name: string;
   symbol: string;
   supply: number;
@@ -140,7 +144,7 @@ const DeployTokenPage: React.FC = () => {
         },
       };
       if (bannerUri) metadataJson.banner = ipfsToGateway(bannerUri);
-      const metadataUri = ipfsToGateway(await uploadJsonToIPFS(metadataJson));
+      const metadataUri = await uploadJsonToIPFS(metadataJson);
 
       // 3. Deploy SPL mint
       setStatus('PREPARING TRANSACTION...');
@@ -154,12 +158,27 @@ const DeployTokenPage: React.FC = () => {
 
       setStatus('DEPLOYING TOKEN VIA MAX DEX PROGRAM...');
       const initialSupply = tokenSupply * Math.pow(10, tokenDecimals);
-      setStatus('WAITING FOR WALLET SIGNATURE...');
-      const mintAddress = await client.deployToken(tokenName, tokenSymbol, tokenDecimals, initialSupply, { uri: metadataUri, network: selectedNetwork });
+      setStatus('WAITING FOR WALLET SIGNATURE (MINT)...');
+      const mintAddress = await client.deployToken(tokenName, tokenSymbol, tokenDecimals, initialSupply);
       const mintStr = mintAddress.toString();
       const tokenInfoStr = client.getTokenInfoAddress(mintAddress).toString();
 
-      const metadataSig = client.getLastTransaction();
+      // 4. Attach Metaplex metadata (backend builds tx, browser wallet signs)
+      setStatus('ATTACHING METADATA...');
+      let metadataSig = '';
+      try {
+        metadataSig = await client.attachMetadata(
+          mintAddress,
+          tokenName,
+          tokenSymbol,
+          metadataUri,
+          selectedNetwork
+        );
+      } catch (metaErr: any) {
+        console.warn('Metadata attach failed:', metaErr);
+        setStatus(`MINT DEPLOYED BUT METADATA FAILED: ${metaErr?.message || metaErr}`);
+        // Continue — record token with metadataSignature = null so user can retry later
+      }
 
       const explorerUrl = `https://explorer.solana.com/address/${mintStr}?cluster=${selectedNetwork}`;
       const newTokens = [...deployedTokens, {
@@ -175,6 +194,7 @@ const DeployTokenPage: React.FC = () => {
 
       const deployment: DeploymentResult = {
         mint: mintStr, tokenInfo: tokenInfoStr, metadataUri,
+        metadataSignature: metadataSig,
         name: tokenName, symbol: tokenSymbol, supply: tokenSupply,
         decimals: tokenDecimals, network: selectedNetwork, explorerUrl,
       };
@@ -185,6 +205,7 @@ const DeployTokenPage: React.FC = () => {
         `MINT: ${mintStr}\n` +
         `TOKEN INFO: ${tokenInfoStr}\n` +
         `METADATA URI: ${metadataUri}\n` +
+        `METADATA TX: ${metadataSig || 'FAILED'}\n` +
         `SUPPLY: ${tokenSupply.toLocaleString()} ${tokenSymbol}\n` +
         `NETWORK: ${selectedNetwork.toUpperCase()}\n` +
         `VIEW TOKEN ON EXPLORER: ${explorerUrl}`
@@ -206,9 +227,6 @@ const DeployTokenPage: React.FC = () => {
   const handleQuickFill = (type: string) => {
     switch (type) { case 'small': setTokenSupply(10000); break; case 'medium': setTokenSupply(1000000); break; case 'large': setTokenSupply(1000000000); break; }
   };
-
-  // ... render JSX identical to your current DeployTokenPage (form inputs, logo/banner upload, deploy button, status card, success card) ...
-  // The only visual change is that the status/success card now shows the METADATA TX signature.
 
   return (
     <div className="deploy-token-full-width">
@@ -340,16 +358,16 @@ const DeployTokenPage: React.FC = () => {
                 </button>
               </div>
 
-              {!isDeploying && status.startsWith('DEPLOYMENT ERROR') && (
-                <div className="status-card">
-                  <div className="status-header"><div className="status-title">DEPLOYMENT FAILED</div></div>
-                  <div className="status-content">{status}</div>
-                </div>
-              )}
+              <div className="status-card">
+                <div className="status-header"><div className="status-title">DEPLOYMENT STATUS</div></div>
+                <div className="status-content">{status}</div>
+              </div>
 
               {lastDeployment && (
                 <div className="success-card">
-                  <div className="success-header">✓ TOKEN DEPLOYED SUCCESSFULLY</div>
+                  <div className="success-header">
+                    {lastDeployment.metadataSignature ? '✓ TOKEN DEPLOYED SUCCESSFULLY' : '⚠ MINT DEPLOYED (METADATA FAILED)'}
+                  </div>
                   <div className="success-body">
                     <div className="info-row"><span className="info-label">NAME</span><span className="info-value">{lastDeployment.name}</span></div>
                     <div className="info-row"><span className="info-label">SYMBOL</span><span className="info-value">{lastDeployment.symbol}</span></div>
@@ -358,6 +376,7 @@ const DeployTokenPage: React.FC = () => {
                     <div className="info-row"><span className="info-label">NETWORK</span><span className="info-value">{lastDeployment.network.toUpperCase()}</span></div>
                     <div className="info-row"><span className="info-label">MINT ADDRESS</span><span className="info-value mono">{lastDeployment.mint}</span></div>
                     <div className="info-row"><span className="info-label">METADATA URI</span><span className="info-value mono">{lastDeployment.metadataUri}</span></div>
+                    <div className="info-row"><span className="info-label">METADATA TX</span><span className="info-value mono">{lastDeployment.metadataSignature || 'FAILED'}</span></div>
                     <a className="explorer-link" href={lastDeployment.explorerUrl} target="_blank" rel="noreferrer">VIEW TOKEN ON SOLANA EXPLORER →</a>
                   </div>
                 </div>
