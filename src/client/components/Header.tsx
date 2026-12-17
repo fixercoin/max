@@ -684,13 +684,14 @@ const Header: React.FC = () => {
     setShowProfileDialog(false);
   };
 
-  // NAV: only 2 items — Create Token + Market
-  const navItems: { id: PageType; label: string; icon: 'deploy' | 'tokens' }[] = [
+  // NAV: 3 items — Create Token + Market + Top Coins
+  const navItems: { id: PageType; label: string; icon: 'deploy' | 'tokens' | 'topcoins' }[] = [
     { id: 'deploy', label: 'Create Token', icon: 'deploy' },
-    { id: 'tokens', label: 'Market', icon: 'tokens' }
+    { id: 'tokens', label: 'Market', icon: 'tokens' },
+    { id: 'topcoins', label: 'Top Coins', icon: 'topcoins' }
   ];
 
-  const renderNavIcon = (iconType: 'deploy' | 'tokens') => {
+  const renderNavIcon = (iconType: 'deploy' | 'tokens' | 'topcoins') => {
     switch (iconType) {
       case 'deploy':
         return (
@@ -706,6 +707,12 @@ const Header: React.FC = () => {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <circle cx="12" cy="12" r="10"></circle>
             <path d="M12 16v-4M12 8h.01"></path>
+          </svg>
+        );
+      case 'topcoins':
+        return (
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
           </svg>
         );
       default:
@@ -732,7 +739,6 @@ const Header: React.FC = () => {
       )}
 
       <header className="fixed-header">
-        {/* Brand → home */}
         <button className="brand" onClick={() => setCurrentPage('home')}>
           <h1>MAX</h1>
         </button>
@@ -749,6 +755,12 @@ const Header: React.FC = () => {
             onClick={() => setCurrentPage('tokens')}
           >
             Market
+          </button>
+          <button
+            className={`nav-btn ${currentPage === 'topcoins' ? 'active' : ''}`}
+            onClick={() => setCurrentPage('topcoins')}
+          >
+            Top Coins
           </button>
         </nav>
 
