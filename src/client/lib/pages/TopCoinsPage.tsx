@@ -162,7 +162,7 @@ const TopCoinsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Single-line token cards */}
+      {/* List */}
       {filtered.length === 0 ? (
         <div className="top-coins-empty">
           {deployedTokens.length === 0
@@ -171,7 +171,7 @@ const TopCoinsPage: React.FC = () => {
         </div>
       ) : (
         <div className="top-coins-list">
-          {/* Column header row */}
+          {/* Column header — desktop only */}
           <div className="top-coins-list-header">
             <div className="col col-rank">#</div>
             <div className="col col-token">TOKEN</div>
@@ -190,7 +190,7 @@ const TopCoinsPage: React.FC = () => {
                 {/* Rank */}
                 <div className="col col-rank">{idx + 1}</div>
 
-                {/* Token: logo + symbol + name */}
+                {/* Token: logo + symbol */}
                 <div className="col col-token">
                   {token.logo ? (
                     <img src={token.logo} alt={token.symbol} className="top-coin-logo" />
@@ -206,9 +206,7 @@ const TopCoinsPage: React.FC = () => {
                 </div>
 
                 {/* Live price */}
-                <div className="col col-price">
-                  {formatPrice(price)}
-                </div>
+                <div className="col col-price">{formatPrice(price)}</div>
 
                 {/* 24h change */}
                 <div className="col col-change">
@@ -216,11 +214,9 @@ const TopCoinsPage: React.FC = () => {
                 </div>
 
                 {/* 24h volume */}
-                <div className="col col-volume">
-                  {formatLarge(volume24h)}
-                </div>
+                <div className="col col-volume">{formatLarge(volume24h)}</div>
 
-                {/* Trade now button */}
+                {/* Trade now */}
                 <div className="col col-action">
                   <button
                     className="top-coin-trade-btn"
@@ -282,7 +278,7 @@ const TopCoinsPage: React.FC = () => {
         .top-coins-search:focus { outline: none; border-color: #6c9bd2; }
         .top-coins-search::placeholder { color: #5a6e8a; }
 
-        /* List container */
+        /* List */
         .top-coins-list {
           max-width: 1400px;
           margin: 0 auto;
@@ -318,7 +314,7 @@ const TopCoinsPage: React.FC = () => {
           letter-spacing: 1px;
         }
 
-        /* Data row */
+        /* Data row — DESKTOP */
         .top-coin-row {
           display: grid;
           grid-template-columns: 40px 2fr 1fr 1fr 1fr 140px;
@@ -367,12 +363,8 @@ const TopCoinsPage: React.FC = () => {
           font-variant-numeric: tabular-nums;
           text-align: right;
         }
-        .col-action {
-          display: flex;
-          justify-content: flex-end;
-        }
+        .col-action { display: flex; justify-content: flex-end; }
 
-        /* Token cell */
         .top-coin-logo, .top-coin-logo-placeholder {
           width: 36px;
           height: 36px;
@@ -413,7 +405,6 @@ const TopCoinsPage: React.FC = () => {
           white-space: nowrap;
         }
 
-        /* Trade button */
         .top-coin-trade-btn {
           padding: 8px 16px;
           background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%);
@@ -432,31 +423,118 @@ const TopCoinsPage: React.FC = () => {
           box-shadow: 0 4px 12px rgba(108, 155, 210, 0.3);
         }
 
-        /* Mobile */
+        /* ---- MOBILE: single line, all text auto-fits ---- */
         @media (max-width: 1024px) {
           .top-coins-list-header { display: none; }
+
           .top-coin-row {
-            grid-template-columns: 30px 1fr 90px;
-            grid-template-areas:
-              "rank token action"
-              ". price change"
-              ". volume volume";
-            row-gap: 8px;
-            padding: 14px 16px;
+            /* Single line: rank | token | price | change | volume | button */
+            display: flex;
+            flex-wrap: nowrap;
+            align-items: center;
+            gap: 6px;
+            padding: 10px 12px;
+            overflow-x: auto;
+            overflow-y: hidden;
           }
-          .col-rank { grid-area: rank; }
-          .col-token { grid-area: token; }
-          .col-price { grid-area: price; text-align: left; font-size: 12px; }
-          .col-change { grid-area: change; text-align: right; font-size: 12px; }
-          .col-volume { grid-area: volume; text-align: left; font-size: 11px; color: #8e9bae; }
-          .col-action { grid-area: action; justify-content: flex-end; }
-          .col-volume::before { content: 'VOL '; color: #8e9bae; }
+          .top-coin-row::-webkit-scrollbar { height: 3px; }
+          .top-coin-row::-webkit-scrollbar-thumb { background: #232a36; border-radius: 2px; }
+
+          /* Rank: small */
+          .col-rank {
+            flex: 0 0 auto;
+            font-size: 11px;
+            width: 20px;
+            text-align: left;
+          }
+
+          /* Token cell: logo + symbol only, name hidden */
+          .col-token {
+            flex: 1 1 auto;
+            min-width: 0;
+            gap: 6px;
+          }
+          .top-coin-logo, .top-coin-logo-placeholder {
+            width: 24px;
+            height: 24px;
+            font-size: 10px;
+          }
+          .top-coin-symbol {
+            font-size: 12px;
+          }
+          .top-coin-name {
+            display: none;
+          }
+
+          /* Price: shrinkable */
+          .col-price {
+            flex: 0 0 auto;
+            font-size: 11px;
+            font-variant-numeric: tabular-nums;
+            text-align: right;
+            white-space: nowrap;
+          }
+
+          /* Change: shrinkable */
+          .col-change {
+            flex: 0 0 auto;
+            font-size: 11px;
+            font-variant-numeric: tabular-nums;
+            text-align: right;
+            white-space: nowrap;
+          }
+
+          /* Volume: shrinkable */
+          .col-volume {
+            flex: 0 0 auto;
+            font-size: 11px;
+            font-variant-numeric: tabular-nums;
+            text-align: right;
+            white-space: nowrap;
+          }
+
+          /* Action button: compact */
+          .col-action {
+            flex: 0 0 auto;
+          }
+          .top-coin-trade-btn {
+            padding: 5px 8px;
+            font-size: 9px;
+            letter-spacing: 0.5px;
+            white-space: nowrap;
+          }
         }
 
-        @media (max-width: 768px) {
-          .top-coins-page { padding: 16px 12px 80px; }
-          .top-coins-title { font-size: 22px; letter-spacing: 2px; }
-          .top-coins-search-wrap { flex: 1 1 100%; }
+        /* Very narrow mobile (≤ 480px) — further compression */
+        @media (max-width: 480px) {
+          .top-coins-page { padding: 12px 8px 80px; }
+          .top-coins-title { font-size: 18px; letter-spacing: 1px; }
+          .top-coins-subtitle { font-size: 10px; }
+          .top-coins-search { padding: 10px 12px; font-size: 12px; }
+
+          .top-coin-row {
+            gap: 4px;
+            padding: 8px 8px;
+          }
+          .col-rank { font-size: 10px; width: 16px; }
+          .top-coin-logo, .top-coin-logo-placeholder {
+            width: 20px;
+            height: 20px;
+            font-size: 9px;
+          }
+          .top-coin-symbol { font-size: 11px; }
+          .col-price { font-size: 10px; }
+          .col-change { font-size: 10px; }
+          .col-volume { font-size: 10px; }
+          .top-coin-trade-btn {
+            padding: 4px 6px;
+            font-size: 8px;
+          }
+        }
+
+        /* Hide volume on very narrow to keep single line usable */
+        @media (max-width: 380px) {
+          .col-volume { display: none; }
         }
       `}</style>
     </div>
