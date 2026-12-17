@@ -31,18 +31,18 @@ interface DeploymentResult {
 
 const DeployTokenPage: React.FC = () => {
   const { wallet, deployedTokens, setDeployedTokens, dexClient, setDexClient, pools, setPools } = useAppContext();
-  const [tokenName, setTokenName] = useState('MAX TOKEN');
-  const [tokenSymbol, setTokenSymbol] = useState('MAX');
-  const [tokenDecimals, setTokenDecimals] = useState(6);
-  const [tokenSupply, setTokenSupply] = useState(100000000);
-  const [tokenDescription, setTokenDescription] = useState('A token deployed via MAX DEX');
+  const [tokenName, setTokenName] = useState('');
+  const [tokenSymbol, setTokenSymbol] = useState('');
+  const [tokenDecimals, setTokenDecimals] = useState<number | ''>('');
+  const [tokenSupply, setTokenSupply] = useState<number | ''>('');
+  const [tokenDescription, setTokenDescription] = useState('');
   const [tokenLogo, setTokenLogo] = useState<string | null>(null);
   const [tokenLogoFile, setTokenLogoFile] = useState<File | null>(null);
   const [tokenBanner, setTokenBanner] = useState<string | null>(null);
   const [tokenBannerFile, setTokenBannerFile] = useState<File | null>(null);
 
-  const [initialTokenLiquidity, setInitialTokenLiquidity] = useState('1000000');
-  const [initialSolLiquidity, setInitialSolLiquidity] = useState('1');
+  const [initialTokenLiquidity, setInitialTokenLiquidity] = useState('');
+  const [initialSolLiquidity, setInitialSolLiquidity] = useState('');
 
   const [status, setStatus] = useState('READY SOLANA DEVNET');
   const [lastDeployment, setLastDeployment] = useState<DeploymentResult | null>(null);
@@ -66,7 +66,7 @@ const DeployTokenPage: React.FC = () => {
   }, []);
 
   const presets = {
-    custom: { name: 'MAX TOKEN', symbol: 'MAX', supply: 100000000, decimals: 6 },
+    custom: { name: '', symbol: '', supply: 0, decimals: 0 },
     meme: { name: 'DOGE MAX', symbol: 'DOGEMAX', supply: 1000000000, decimals: 9 },
     utility: { name: 'UTILITY MAX', symbol: 'UMAX', supply: 50000000, decimals: 6 },
     governance: { name: 'GOVERNANCE MAX', symbol: 'GMAX', supply: 10000000, decimals: 6 },
@@ -78,6 +78,9 @@ const DeployTokenPage: React.FC = () => {
       const config = presets[preset as keyof typeof presets];
       setTokenName(config.name); setTokenSymbol(config.symbol);
       setTokenSupply(config.supply); setTokenDecimals(config.decimals);
+    } else {
+      setTokenName(''); setTokenSymbol('');
+      setTokenSupply(''); setTokenDecimals('');
     }
   };
 
@@ -132,6 +135,11 @@ const DeployTokenPage: React.FC = () => {
     if (!wallet) { alert('CONNECT WALLET FIRST'); return; }
     if (isDeploying) return;
 
+    if (!tokenName.trim()) { alert('ENTER TOKEN NAME'); return; }
+    if (!tokenSymbol.trim()) { alert('ENTER TOKEN SYMBOL'); return; }
+    if (!tokenDecimals && tokenDecimals !== 0) { alert('ENTER DECIMALS'); return; }
+    if (!tokenSupply) { alert('ENTER TOKEN SUPPLY'); return; }
+
     const initTokenAmt = parseFloat(initialTokenLiquidity);
     const initSolAmt = parseFloat(initialSolLiquidity);
     if (isNaN(initTokenAmt) || initTokenAmt <= 0) {
@@ -142,10 +150,13 @@ const DeployTokenPage: React.FC = () => {
       alert('ENTER VALID INITIAL SOL LIQUIDITY');
       return;
     }
-    if (initTokenAmt > tokenSupply) {
+    if (initTokenAmt > Number(tokenSupply)) {
       alert('INITIAL TOKEN LIQUIDITY CANNOT EXCEED TOTAL SUPPLY');
       return;
     }
+
+    const decimalsNum = Number(tokenDecimals);
+    const supplyNum = Number(tokenSupply);
 
     setIsDeploying(true);
     setLastDeployment(null);
@@ -178,9 +189,9 @@ const DeployTokenPage: React.FC = () => {
       }
 
       setStatus('DEPLOYING TOKEN VIA MAX DEX PROGRAM...');
-      const initialSupply = Math.floor(tokenSupply * Math.pow(10, tokenDecimals));
+      const initialSupply = Math.floor(supplyNum * Math.pow(10, decimalsNum));
       setStatus('WAITING FOR WALLET SIGNATURE (MINT)...');
-      const mintAddress = await client.deployToken(tokenName, tokenSymbol, tokenDecimals, initialSupply);
+      const mintAddress = await client.deployToken(tokenName, tokenSymbol, decimalsNum, initialSupply);
       const mintStr = mintAddress.toString();
       const tokenInfoStr = client.getTokenInfoAddress(mintAddress).toString();
 
@@ -194,7 +205,7 @@ const DeployTokenPage: React.FC = () => {
       );
 
       setStatus('CREATING POOL WITH INITIAL LIQUIDITY...');
-      const rawTokenLiquidity = Math.floor(initTokenAmt * Math.pow(10, tokenDecimals));
+      const rawTokenLiquidity = Math.floor(initTokenAmt * Math.pow(10, decimalsNum));
       const rawSolLiquidity = Math.floor(initSolAmt * 1e9);
 
       const { pool, signature: poolSig } = await client.createPoolWithLiquidity(
@@ -227,8 +238,8 @@ const DeployTokenPage: React.FC = () => {
       const poolExplorerUrl = `https://explorer.solana.com/address/${poolAddress}?cluster=${selectedNetwork}`;
 
       const newTokens = [...deployedTokens, {
-        mint: mintStr, name: tokenName, symbol: tokenSymbol, decimals: tokenDecimals,
-        totalSupply: tokenSupply, circulatingSupply: initialSupply.toString(),
+        mint: mintStr, name: tokenName, symbol: tokenSymbol, decimals: decimalsNum,
+        totalSupply: supplyNum, circulatingSupply: initialSupply.toString(),
         metadataAddress: tokenInfoStr, metadataUri,
         metadataSignature: metadataSig,
         poolAddress,
@@ -242,8 +253,8 @@ const DeployTokenPage: React.FC = () => {
         mint: mintStr, tokenInfo: tokenInfoStr, metadataUri,
         metadataSignature: metadataSig,
         poolAddress, poolSignature: poolSig,
-        name: tokenName, symbol: tokenSymbol, supply: tokenSupply,
-        decimals: tokenDecimals, network: selectedNetwork,
+        name: tokenName, symbol: tokenSymbol, supply: supplyNum,
+        decimals: decimalsNum, network: selectedNetwork,
         explorerUrl, poolExplorerUrl,
       };
       setLastDeployment(deployment);
@@ -257,17 +268,17 @@ const DeployTokenPage: React.FC = () => {
         `POOL: ${poolAddress}\n` +
         `POOL TX: ${poolSig}\n` +
         `INITIAL LIQUIDITY: ${initTokenAmt.toLocaleString()} ${tokenSymbol} + ${initSolAmt} SOL\n` +
-        `SUPPLY: ${tokenSupply.toLocaleString()} ${tokenSymbol}\n` +
+        `SUPPLY: ${supplyNum.toLocaleString()} ${tokenSymbol}\n` +
         `NETWORK: ${selectedNetwork.toUpperCase()}\n` +
         `VIEW TOKEN: ${explorerUrl}\n` +
         `VIEW POOL: ${poolExplorerUrl}`
       );
 
-      setTokenName('MAX TOKEN'); setTokenSymbol('MAX'); setTokenDecimals(6);
-      setTokenSupply(10000000); setTokenLogo(null); setTokenLogoFile(null);
+      setTokenName(''); setTokenSymbol(''); setTokenDecimals(''); setTokenSupply('');
+      setTokenLogo(null); setTokenLogoFile(null);
       setTokenBanner(null); setTokenBannerFile(null);
-      setTokenDescription('A token deployed via MAX DEX'); setSelectedPreset('custom');
-      setInitialTokenLiquidity('1000000'); setInitialSolLiquidity('1');
+      setTokenDescription(''); setSelectedPreset('custom');
+      setInitialTokenLiquidity(''); setInitialSolLiquidity('');
     } catch (e: any) {
       setStatus(`DEPLOYMENT ERROR: ${e?.message || e}`);
       console.error('DEPLOYMENT ERROR:', e);
@@ -280,6 +291,9 @@ const DeployTokenPage: React.FC = () => {
     switch (type) { case 'small': setTokenSupply(10000); break; case 'medium': setTokenSupply(1000000); break; case 'large': setTokenSupply(1000000000); break; }
   };
 
+  const supplyNum = Number(tokenSupply) || 0;
+  const decimalsNum = Number(tokenDecimals) || 0;
+
   return (
     <div className="deploy-token-full-width">
       <div className="main-card">
@@ -287,7 +301,6 @@ const DeployTokenPage: React.FC = () => {
 
           {/* LEFT COLUMN (40%) — INFO ONLY */}
           <div className="left-info-column desktop-only">
-            {/* Token preview card */}
             <div className="preview-card">
               <div className="preview-header">TOKEN PREVIEW</div>
               <div className="preview-body">
@@ -303,22 +316,18 @@ const DeployTokenPage: React.FC = () => {
                 <div className="preview-name">{tokenName || 'Token Name'}</div>
                 <div className="preview-symbol">{tokenSymbol || 'SYMBOL'}</div>
                 <div className="preview-supply">
-                  {tokenSupply.toLocaleString()} {tokenSymbol || 'TOKENS'}
+                  {supplyNum.toLocaleString()} {tokenSymbol || 'TOKENS'}
                 </div>
-                <div className="preview-decimals">DECIMALS: {tokenDecimals}</div>
+                <div className="preview-decimals">DECIMALS: {decimalsNum}</div>
                 <div className="preview-network">NETWORK: {selectedNetwork.toUpperCase()}</div>
-              </div>
-            </div>
 
-            {/* Info footer */}
-            <div className="deployment-info-section">
-              <div className="info-text">
-                <strong>DEPLOYMENT INFO</strong><br />
-                NETWORK: SOLANA DEVNET (TEST ONLY)<br />
-                FEE: 0.05 DEVNET SOL<br />
-                LOGO & METADATA UPLOADED TO IPFS<br />
-                METADATA ATTACHED AUTOMATICALLY<br />
-                POOL + INITIAL LIQUIDITY CREATED AUTOMATICALLY
+                {/* Banner preview */}
+                {tokenBanner && (
+                  <div className="preview-banner-wrap">
+                    <div className="preview-banner-label">BANNER</div>
+                    <img src={tokenBanner} alt="banner" className="preview-banner" />
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -414,25 +423,53 @@ const DeployTokenPage: React.FC = () => {
               <div className="token-details-grid">
                 <div className="form-group">
                   <label className="form-label">TOKEN NAME</label>
-                  <input type="text" className="form-input" value={tokenName} onChange={(e) => setTokenName(e.target.value.toUpperCase())} placeholder="Enter token name" />
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={tokenName}
+                    onChange={(e) => setTokenName(e.target.value.toUpperCase())}
+                  />
                 </div>
                 <div className="form-group">
                   <label className="form-label">SYMBOL</label>
-                  <input type="text" className="form-input" value={tokenSymbol} onChange={(e) => setTokenSymbol(e.target.value.toUpperCase())} placeholder="Enter symbol" />
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={tokenSymbol}
+                    onChange={(e) => setTokenSymbol(e.target.value.toUpperCase())}
+                  />
                 </div>
                 <div className="form-group">
                   <label className="form-label">DECIMALS</label>
-                  <input type="number" className="form-input" value={tokenDecimals} onChange={(e) => setTokenDecimals(parseInt(e.target.value))} min="0" max="9" />
+                  <input
+                    type="number"
+                    className="form-input"
+                    value={tokenDecimals}
+                    onChange={(e) => setTokenDecimals(e.target.value === '' ? '' : parseInt(e.target.value))}
+                    min="0"
+                    max="9"
+                  />
                 </div>
                 <div className="form-group">
                   <label className="form-label">TOTAL SUPPLY</label>
-                  <input type="number" className="form-input" value={tokenSupply} onChange={(e) => setTokenSupply(parseInt(e.target.value))} min="1" />
+                  <input
+                    type="number"
+                    className="form-input"
+                    value={tokenSupply}
+                    onChange={(e) => setTokenSupply(e.target.value === '' ? '' : parseInt(e.target.value))}
+                    min="1"
+                  />
                 </div>
               </div>
 
               <div className="form-group" style={{ padding: '0 20px' }}>
                 <label className="form-label">DESCRIPTION</label>
-                <input type="text" className="form-input" value={tokenDescription} onChange={(e) => setTokenDescription(e.target.value)} placeholder="Token description" />
+                <input
+                  type="text"
+                  className="form-input"
+                  value={tokenDescription}
+                  onChange={(e) => setTokenDescription(e.target.value)}
+                />
               </div>
 
               <div className="supply-options-section">
@@ -448,14 +485,13 @@ const DeployTokenPage: React.FC = () => {
                 <label className="form-label">INITIAL LIQUIDITY (POOL AUTO-CREATED)</label>
                 <div className="token-details-grid">
                   <div className="form-group">
-                    <label className="form-label">INITIAL {tokenSymbol} AMOUNT</label>
+                    <label className="form-label">INITIAL {tokenSymbol || 'TOKEN'} AMOUNT</label>
                     <input
                       type="number"
                       className="form-input"
                       value={initialTokenLiquidity}
                       onChange={(e) => setInitialTokenLiquidity(e.target.value)}
                       min="1"
-                      placeholder="Tokens for pool"
                     />
                   </div>
                   <div className="form-group">
@@ -467,12 +503,11 @@ const DeployTokenPage: React.FC = () => {
                       onChange={(e) => setInitialSolLiquidity(e.target.value)}
                       min="0.01"
                       step="0.1"
-                      placeholder="SOL for pool"
                     />
                   </div>
                 </div>
                 <div className="liquidity-hint">
-                  Pool will be created automatically with {tokenSymbol}/SOL pair at {DEFAULT_POOL_FEE_BPS / 100}% fee.
+                  Pool will be created automatically with {tokenSymbol || 'TOKEN'}/SOL pair at {DEFAULT_POOL_FEE_BPS / 100}% fee.
                 </div>
               </div>
 
@@ -527,7 +562,7 @@ const DeployTokenPage: React.FC = () => {
           min-height: 100vh;
         }
 
-        /* LEFT 40% — info only */
+        /* LEFT 40% — preview only */
         .left-info-column {
           display: flex;
           flex-direction: column;
@@ -540,13 +575,11 @@ const DeployTokenPage: React.FC = () => {
           overflow-y: auto;
         }
 
-        /* Preview card */
         .preview-card {
           background: #0c111a;
           border: 1px solid #1e2a3a;
           border-radius: 12px;
           overflow: hidden;
-          margin-bottom: 20px;
         }
         .preview-header {
           padding: 14px 20px;
@@ -577,11 +610,7 @@ const DeployTokenPage: React.FC = () => {
           justify-content: center;
           margin-bottom: 8px;
         }
-        .preview-logo {
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-        }
+        .preview-logo { width: 100%; height: 100%; object-fit: cover; }
         .preview-logo-placeholder {
           font-size: 28px;
           font-weight: 800;
@@ -610,6 +639,28 @@ const DeployTokenPage: React.FC = () => {
           font-size: 11px;
           color: #8e9bae;
           letter-spacing: 0.5px;
+        }
+
+        /* Banner preview inside preview card */
+        .preview-banner-wrap {
+          width: 100%;
+          margin-top: 12px;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+        }
+        .preview-banner-label {
+          font-size: 10px;
+          font-weight: 700;
+          color: #8e9bae;
+          letter-spacing: 1px;
+        }
+        .preview-banner {
+          width: 100%;
+          height: 120px;
+          object-fit: cover;
+          border-radius: 8px;
+          border: 2px solid #6c9bd2;
         }
 
         /* RIGHT 60% — form only */
@@ -681,11 +732,9 @@ const DeployTokenPage: React.FC = () => {
         .banner-img { width: 100%; height: 120px; object-fit: cover; border-radius: 8px; border: 2px solid #6c9bd2; }
         .action-buttons-section { padding: 20px; border-top: 1px solid #1e2a3a; display: flex; flex-direction: column; gap: 10px; }
         .action-buttons-section .action-btn { margin-bottom: 0; }
-        .deployment-info-section { padding: 20px; border-top: 1px solid #1e2a3a; background: rgba(108, 155, 210, 0.05); border-radius: 12px; margin-top: auto; }
-        .deployment-info-section .info-text { margin: 0; }
         .upload-placeholder { font-size: 13px; font-weight: 600; color: #8e9bae; letter-spacing: 1px; padding: 20px; }
 
-        /* ---- MOBILE (≤ 1024px): single column, info column hidden ---- */
+        /* ---- MOBILE (≤ 1024px): single column, preview column hidden ---- */
         @media (max-width: 1024px) {
           .two-columns-container {
             display: block;
