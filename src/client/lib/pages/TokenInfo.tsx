@@ -172,10 +172,6 @@ const TokenInfo: React.FC = () => {
     return solReserve;
   }, [solPool, selectedTokenForDetails]);
 
-  const volUSDT = selectedPrice.volume24h > 0
-    ? selectedPrice.volume24h
-    : volSOL * solPriceUsd;
-
   // ---- Bonding curve ----
   const BONDING_CURVE_MIN_SOL = 1;
   const BONDING_CURVE_MAX_SOL = 85;
@@ -336,16 +332,8 @@ const TokenInfo: React.FC = () => {
   };
 
   const formatChange = (c: number): string => {
-    if (c === 0) return '0.00%';
+    if (c === 0) return '—';
     return `${c >= 0 ? '+' : ''}${c.toFixed(2)}%`;
-  };
-
-  const formatLarge = (n: number): string => {
-    if (n <= 0) return '—';
-    if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
-    if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
-    if (n >= 1e3) return `${(n / 1e3).toFixed(2)}K`;
-    return n.toFixed(2);
   };
 
   const shortAddress = (addr: string): string => {
@@ -366,15 +354,20 @@ const TokenInfo: React.FC = () => {
   const quoteSymbol = 'USDT';
   const tradingPair = `${tokenSymbol}${quoteSymbol}`;
 
+  // ---- Change display — no "AMM SPOT" text ----
+  const changeDisplay = selectedPrice.source === 'none'
+    ? '—'
+    : selectedPrice.change24h === 0
+      ? '—'
+      : formatChange(selectedPrice.change24h);
+
   // Marquee items
   const marqueeItems = ranked.map(({ token, price, change24h, source }) => (
     <span key={token.mint} className="marquee-item">
       <span className="marquee-symbol">{token.symbol}</span>
       <span className="marquee-price">{formatPrice(price)}</span>
       <span className="marquee-change">
-        {source === 'dexscreener'
-          ? formatChange(change24h)
-          : source === 'pool' ? 'AMM' : '—'}
+        {source === 'none' ? '—' : change24h === 0 ? '—' : formatChange(change24h)}
       </span>
     </span>
   ));
@@ -426,10 +419,8 @@ const TokenInfo: React.FC = () => {
                 </div>
                 <div className="mobile-token-right">
                   <div className="mobile-token-price">{formatPrice(price)}</div>
-                  <div className={`mobile-token-change ${change24h >= 0 ? 'positive' : 'negative'}`}>
-                    {source === 'dexscreener'
-                      ? formatChange(change24h)
-                      : source === 'pool' ? 'AMM' : '—'}
+                  <div className="mobile-token-change">
+                    {source === 'none' ? '—' : change24h === 0 ? '—' : formatChange(change24h)}
                   </div>
                 </div>
               </div>
@@ -448,11 +439,11 @@ const TokenInfo: React.FC = () => {
           </div>
         </div>
 
-        {/* DESKTOP HEADER — single line, grouped blocks */}
+        {/* DESKTOP HEADER — single line with separators */}
         <div className="token-info-header">
           <div className="header-single-line">
 
-            {/* BLOCK 1: LOGO */}
+            {/* Logo */}
             {selectedToken?.logo ? (
               <img src={selectedToken.logo} alt={selectedToken.symbol} className="header-logo" />
             ) : (
@@ -461,66 +452,52 @@ const TokenInfo: React.FC = () => {
               </div>
             )}
 
-            {/* BLOCK 2: PRICE (top) + CHANGE + ARROW (bottom) */}
+            <span className="hdr-sep" />
+
+            {/* Symbol — ABCUSDT */}
+            <span className="hdr-pair">{tradingPair}</span>
+
+            <span className="hdr-sep" />
+
+            {/* Price (top) + change (bottom) — no AMM SPOT text */}
             <div className="hdr-block">
               <div className="hdr-line-top">{formatPrice(selectedPrice.price)}</div>
-              <div className="hdr-line-bottom">
-                <span className="hdr-change-text">
-                  {selectedPrice.source === 'pool'
-                    ? 'AMM SPOT'
-                    : selectedPrice.source === 'dexscreener'
-                      ? formatChange(selectedPrice.change24h)
-                      : 'NO PRICE DATA'}
-                </span>
-                <span className="hdr-arrow">
-                  {change > 0 ? '▲' : change < 0 ? '▼' : '—'}
-                </span>
-              </div>
+              <div className="hdr-line-bottom">{changeDisplay}</div>
             </div>
 
-            {/* BLOCK 3: CONTRACT (top) + short address + copy (bottom) */}
-            <div className="hdr-block">
-              <div className="hdr-line-top">CONTRACT</div>
-              <div className="hdr-line-bottom">
-                <span className="hdr-contract-addr">
-                  {selectedToken ? shortAddress(selectedToken.mint) : '—'}
-                </span>
-                {selectedToken && (
-                  <button
-                    className="hdr-copy-btn"
-                    onClick={handleCopyAddress}
-                    title={`Copy full address: ${selectedToken.mint}`}
-                  >
-                    {copiedAddress ? 'COPIED' : 'COPY'}
-                  </button>
-                )}
-              </div>
-            </div>
+            <span className="hdr-sep" />
 
-            {/* BLOCK 4: 24h HIGH label (top) + price (bottom) */}
+            {/* 24h HIGH */}
             <div className="hdr-block">
               <div className="hdr-line-top">24h HIGH</div>
               <div className="hdr-line-bottom">{formatPrice(high24h)}</div>
             </div>
 
-            {/* BLOCK 5: 24h LOW label (top) + price (bottom) */}
+            <span className="hdr-sep" />
+
+            {/* 24h LOW */}
             <div className="hdr-block">
               <div className="hdr-line-top">24h LOW</div>
               <div className="hdr-line-bottom">{formatPrice(low24h)}</div>
             </div>
 
-            {/* BLOCK 6: Networks */}
+            {/* Push Networks + Tags to the right */}
+            <div className="hdr-spacer" />
+
+            {/* Networks */}
             <div className="hdr-inline-group">
-              <span className="hdr-inline-label">Networks</span>
-              <span className="hdr-inline-value">Solana</span>
+              <span className="hdr-inline-label">NETWORKS</span>
+              <span className="hdr-inline-value">SOLANA</span>
             </div>
 
-            {/* BLOCK 7: Token Tags */}
+            <span className="hdr-sep" />
+
+            {/* Token Tags */}
             <div className="hdr-inline-group">
-              <span className="hdr-inline-label">Token Tags</span>
-              <span className="hdr-tag">Layer 1</span>
-              <span className="hdr-tag">High Performance</span>
-              <span className="hdr-tag hdr-tag-hot">Hot</span>
+              <span className="hdr-inline-label">TOKEN TAGS</span>
+              <span className="hdr-tag">LAYER 1</span>
+              <span className="hdr-tag">HIGH PERFORMANCE</span>
+              <span className="hdr-tag hdr-tag-hot">HOT</span>
             </div>
           </div>
         </div>
@@ -567,10 +544,8 @@ const TokenInfo: React.FC = () => {
                     </div>
                     <div className="token-row-right">
                       <div className="token-row-price">{formatPrice(price)}</div>
-                      <div className={`token-row-change ${change24h >= 0 ? 'positive' : 'negative'}`}>
-                        {source === 'dexscreener'
-                          ? formatChange(change24h)
-                          : source === 'pool' ? 'AMM' : '—'}
+                      <div className="token-row-change">
+                        {source === 'none' ? '—' : change24h === 0 ? '—' : formatChange(change24h)}
                       </div>
                     </div>
                   </div>
@@ -793,7 +768,7 @@ const TokenInfo: React.FC = () => {
         .marquee-price { color: #ffffff; font-variant-numeric: tabular-nums; }
         .marquee-change { color: #ffffff; }
 
-        /* ---- SINGLE-LINE DESKTOP HEADER ---- */
+        /* ---- SINGLE-LINE HEADER ---- */
         .token-info-header {
           padding: 10px 20px;
           background: rgba(12, 17, 26, 0.95);
@@ -803,7 +778,7 @@ const TokenInfo: React.FC = () => {
           display: flex;
           flex-wrap: nowrap;
           align-items: center;
-          gap: 16px;
+          gap: 12px;
           overflow-x: auto;
           white-space: nowrap;
           padding-bottom: 2px;
@@ -828,7 +803,32 @@ const TokenInfo: React.FC = () => {
           font-size: 12px;
         }
 
-        /* each block = 2 lines: top label, bottom value */
+        /* Separator line */
+        .hdr-sep {
+          display: inline-block;
+          width: 1px;
+          height: 28px;
+          background: #ffffff;
+          flex-shrink: 0;
+          opacity: 0.6;
+        }
+
+        /* Spacer pushes Networks/Tags to the right */
+        .hdr-spacer {
+          flex: 1;
+          min-width: 12px;
+        }
+
+        /* Pair symbol */
+        .hdr-pair {
+          font-size: 12px;
+          font-weight: 800;
+          color: #ffffff;
+          letter-spacing: 0.5px;
+          flex-shrink: 0;
+        }
+
+        /* Two-line block */
         .hdr-block {
           display: flex;
           flex-direction: column;
@@ -848,44 +848,10 @@ const TokenInfo: React.FC = () => {
           font-weight: 600;
           color: #ffffff;
           letter-spacing: 0.5px;
-          display: flex;
-          align-items: center;
-          gap: 6px;
           font-variant-numeric: tabular-nums;
         }
 
-        .hdr-change-text {
-          font-size: 12px;
-          font-weight: 600;
-          color: #ffffff;
-        }
-        .hdr-arrow {
-          font-size: 12px;
-          font-weight: 700;
-          color: #ffffff;
-          line-height: 1;
-        }
-
-        .hdr-contract-addr {
-          font-family: 'Courier New', monospace;
-          font-size: 12px;
-          color: #ffffff;
-        }
-        .hdr-copy-btn {
-          padding: 1px 6px;
-          background: transparent;
-          border: 1px solid #ffffff;
-          border-radius: 3px;
-          color: #ffffff;
-          font-size: 12px;
-          font-weight: 700;
-          cursor: pointer;
-          letter-spacing: 0.5px;
-          transition: opacity 0.2s;
-        }
-        .hdr-copy-btn:hover { opacity: 0.7; }
-
-        /* Networks / Token Tags inline group: label + value(s) on one line */
+        /* Networks / Token Tags — uppercase inline */
         .hdr-inline-group {
           display: flex;
           align-items: center;
@@ -897,11 +863,13 @@ const TokenInfo: React.FC = () => {
           font-weight: 700;
           color: #ffffff;
           letter-spacing: 0.5px;
+          text-transform: uppercase;
         }
         .hdr-inline-value {
           font-size: 12px;
           font-weight: 600;
           color: #ffffff;
+          text-transform: uppercase;
         }
         .hdr-tag {
           padding: 1px 6px;
@@ -912,6 +880,7 @@ const TokenInfo: React.FC = () => {
           font-weight: 600;
           color: #ffffff;
           letter-spacing: 0.5px;
+          text-transform: uppercase;
         }
         .hdr-tag-hot {
           background: #ffffff;
@@ -939,9 +908,7 @@ const TokenInfo: React.FC = () => {
         .token-row-symbol { font-size: 10px; color: #8e9bae; }
         .token-row-right { text-align: right; flex-shrink: 0; }
         .token-row-price { font-size: 11px; font-weight: 600; color: #e6edf5; font-variant-numeric: tabular-nums; }
-        .token-row-change { font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
-        .token-row-change.positive { color: #2ecc71; }
-        .token-row-change.negative { color: #e74c3c; }
+        .token-row-change { font-size: 10px; font-weight: 600; color: #e6edf5; font-variant-numeric: tabular-nums; }
         .list-empty { text-align: center; padding: 40px 16px; color: #5a6e8a; font-size: 12px; }
 
         .col-center { display: flex; flex-direction: column; background: rgba(12, 17, 26, 0.9); border: 1px solid #232a36; border-radius: 12px; overflow: hidden; min-height: 0; }
@@ -1104,9 +1071,7 @@ const TokenInfo: React.FC = () => {
           .mobile-token-symbol { font-size: 11px; color: #8e9bae; }
           .mobile-token-right { text-align: right; flex-shrink: 0; }
           .mobile-token-price { font-size: 12px; font-weight: 600; color: #e6edf5; font-variant-numeric: tabular-nums; }
-          .mobile-token-change { font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
-          .mobile-token-change.positive { color: #2ecc71; }
-          .mobile-token-change.negative { color: #e74c3c; }
+          .mobile-token-change { font-size: 10px; font-weight: 600; color: #e6edf5; font-variant-numeric: tabular-nums; }
         }
       `}</style>
     </div>
