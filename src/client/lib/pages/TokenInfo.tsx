@@ -179,9 +179,7 @@ const TokenInfo: React.FC = () => {
   // ---- Bonding curve ----
   const BONDING_CURVE_MIN_SOL = 1;
   const BONDING_CURVE_MAX_SOL = 85;
-
   const currentSolReserve = volSOL;
-
   const curveProgress = useMemo(() => {
     if (currentSolReserve <= 0) return 0;
     const range = BONDING_CURVE_MAX_SOL - BONDING_CURVE_MIN_SOL;
@@ -373,7 +371,7 @@ const TokenInfo: React.FC = () => {
     <span key={token.mint} className="marquee-item">
       <span className="marquee-symbol">{token.symbol}</span>
       <span className="marquee-price">{formatPrice(price)}</span>
-      <span className={`marquee-change ${change24h >= 0 ? 'positive' : 'negative'}`}>
+      <span className="marquee-change">
         {source === 'dexscreener'
           ? formatChange(change24h)
           : source === 'pool' ? 'AMM' : '—'}
@@ -450,10 +448,11 @@ const TokenInfo: React.FC = () => {
           </div>
         </div>
 
-        {/* SINGLE-LINE DESKTOP HEADER — all text 12px white */}
+        {/* DESKTOP HEADER — single line, grouped blocks */}
         <div className="token-info-header">
           <div className="header-single-line">
-            {/* Logo */}
+
+            {/* BLOCK 1: LOGO */}
             {selectedToken?.logo ? (
               <img src={selectedToken.logo} alt={selectedToken.symbol} className="header-logo" />
             ) : (
@@ -462,62 +461,67 @@ const TokenInfo: React.FC = () => {
               </div>
             )}
 
-            {/* Symbol/name */}
-            <span className="hdr-symbol">{tradingPair}</span>
-            <span className="hdr-name">{selectedToken?.name || '—'}</span>
+            {/* BLOCK 2: PRICE (top) + CHANGE + ARROW (bottom) */}
+            <div className="hdr-block">
+              <div className="hdr-line-top">{formatPrice(selectedPrice.price)}</div>
+              <div className="hdr-line-bottom">
+                <span className="hdr-change-text">
+                  {selectedPrice.source === 'pool'
+                    ? 'AMM SPOT'
+                    : selectedPrice.source === 'dexscreener'
+                      ? formatChange(selectedPrice.change24h)
+                      : 'NO PRICE DATA'}
+                </span>
+                <span className="hdr-arrow">
+                  {change > 0 ? '▲' : change < 0 ? '▼' : '—'}
+                </span>
+              </div>
+            </div>
 
-            {/* Price + change */}
-            <span className="hdr-price">{formatPrice(selectedPrice.price)}</span>
-            <span className="hdr-change">
-              {selectedPrice.source === 'pool'
-                ? 'AMM SPOT'
-                : selectedPrice.source === 'dexscreener'
-                  ? formatChange(selectedPrice.change24h)
-                  : 'NO PRICE DATA'}
-            </span>
+            {/* BLOCK 3: CONTRACT (top) + short address + copy (bottom) */}
+            <div className="hdr-block">
+              <div className="hdr-line-top">CONTRACT</div>
+              <div className="hdr-line-bottom">
+                <span className="hdr-contract-addr">
+                  {selectedToken ? shortAddress(selectedToken.mint) : '—'}
+                </span>
+                {selectedToken && (
+                  <button
+                    className="hdr-copy-btn"
+                    onClick={handleCopyAddress}
+                    title={`Copy full address: ${selectedToken.mint}`}
+                  >
+                    {copiedAddress ? 'COPIED' : 'COPY'}
+                  </button>
+                )}
+              </div>
+            </div>
 
-            {/* Contract */}
-            <span className="hdr-label">CONTRACT</span>
-            <span className="hdr-contract">{selectedToken ? shortAddress(selectedToken.mint) : '—'}</span>
-            {selectedToken && (
-              <button
-                className="hdr-copy-btn"
-                onClick={handleCopyAddress}
-                title={`Copy full address: ${selectedToken.mint}`}
-              >
-                {copiedAddress ? 'COPIED' : 'COPY'}
-              </button>
-            )}
+            {/* BLOCK 4: 24h HIGH label (top) + price (bottom) */}
+            <div className="hdr-block">
+              <div className="hdr-line-top">24h HIGH</div>
+              <div className="hdr-line-bottom">{formatPrice(high24h)}</div>
+            </div>
 
-            {/* 24h Chg */}
-            <span className="hdr-label">24h Chg</span>
-            <span className="hdr-value">{formatChange(change)}</span>
+            {/* BLOCK 5: 24h LOW label (top) + price (bottom) */}
+            <div className="hdr-block">
+              <div className="hdr-line-top">24h LOW</div>
+              <div className="hdr-line-bottom">{formatPrice(low24h)}</div>
+            </div>
 
-            {/* 24h High */}
-            <span className="hdr-label">24h High</span>
-            <span className="hdr-value">{formatPrice(high24h)}</span>
+            {/* BLOCK 6: Networks */}
+            <div className="hdr-inline-group">
+              <span className="hdr-inline-label">Networks</span>
+              <span className="hdr-inline-value">Solana</span>
+            </div>
 
-            {/* 24h Low */}
-            <span className="hdr-label">24h Low</span>
-            <span className="hdr-value">{formatPrice(low24h)}</span>
-
-            {/* 24h Vol SOL */}
-            <span className="hdr-label">24h Vol(SOL)</span>
-            <span className="hdr-value">{formatLarge(volSOL)}</span>
-
-            {/* 24h Vol USDT */}
-            <span className="hdr-label">24h Vol(USDT)</span>
-            <span className="hdr-value">{formatLarge(volUSDT)}</span>
-
-            {/* Networks */}
-            <span className="hdr-label">Networks</span>
-            <span className="hdr-value">Solana</span>
-
-            {/* Token Tags */}
-            <span className="hdr-label">Token Tags</span>
-            <span className="hdr-tag">Layer 1</span>
-            <span className="hdr-tag">High Performance</span>
-            <span className="hdr-tag hdr-tag-hot">Hot</span>
+            {/* BLOCK 7: Token Tags */}
+            <div className="hdr-inline-group">
+              <span className="hdr-inline-label">Token Tags</span>
+              <span className="hdr-tag">Layer 1</span>
+              <span className="hdr-tag">High Performance</span>
+              <span className="hdr-tag hdr-tag-hot">Hot</span>
+            </div>
           </div>
         </div>
 
@@ -751,7 +755,8 @@ const TokenInfo: React.FC = () => {
           </div>
         </div>
       </div>
-     <style>{`
+
+      <style>{`
         .token-info-page { display: flex; flex-direction: column; width: 100%; min-height: 100vh; background: linear-gradient(135deg, #0f1419 0%, #151d28 100%); color: #e6edf5; }
 
         .mobile-header { display: none; }
@@ -787,12 +792,10 @@ const TokenInfo: React.FC = () => {
         .marquee-symbol { color: #ffffff; font-weight: 800; }
         .marquee-price { color: #ffffff; font-variant-numeric: tabular-nums; }
         .marquee-change { color: #ffffff; }
-        .marquee-change.positive,
-        .marquee-change.negative { color: #ffffff; }
 
         /* ---- SINGLE-LINE DESKTOP HEADER ---- */
         .token-info-header {
-          padding: 12px 20px;
+          padding: 10px 20px;
           background: rgba(12, 17, 26, 0.95);
           border-bottom: 1px solid #232a36;
         }
@@ -800,22 +803,17 @@ const TokenInfo: React.FC = () => {
           display: flex;
           flex-wrap: nowrap;
           align-items: center;
-          gap: 10px;
+          gap: 16px;
           overflow-x: auto;
           white-space: nowrap;
           padding-bottom: 2px;
         }
-        .header-single-line::-webkit-scrollbar {
-          height: 3px;
-        }
-        .header-single-line::-webkit-scrollbar-thumb {
-          background: #232a36;
-          border-radius: 2px;
-        }
+        .header-single-line::-webkit-scrollbar { height: 3px; }
+        .header-single-line::-webkit-scrollbar-thumb { background: #232a36; border-radius: 2px; }
 
         .header-logo, .header-logo-placeholder {
-          width: 28px;
-          height: 28px;
+          width: 32px;
+          height: 32px;
           border-radius: 50%;
           object-fit: cover;
           flex-shrink: 0;
@@ -830,116 +828,94 @@ const TokenInfo: React.FC = () => {
           font-size: 12px;
         }
 
-        .hdr-symbol {
-          font-size: 12px;
-          font-weight: 800;
-          color: #ffffff;
-          letter-spacing: 0.5px;
+        /* each block = 2 lines: top label, bottom value */
+        .hdr-block {
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+          min-width: 0;
           flex-shrink: 0;
         }
-        .hdr-name {
-          font-size: 12px;
-          font-weight: 600;
-          color: #ffffff;
-          flex-shrink: 0;
-        }
-        .hdr-price {
-          font-size: 12px;
-          font-weight: 800;
-          color: #ffffff;
-          font-variant-numeric: tabular-nums;
-          flex-shrink: 0;
-        }
-        .hdr-change {
-          font-size: 12px;
-          font-weight: 700;
-          color: #ffffff;
-          flex-shrink: 0;
-        }
-        .hdr-label {
+        .hdr-line-top {
           font-size: 12px;
           font-weight: 700;
           color: #ffffff;
           letter-spacing: 0.5px;
-          flex-shrink: 0;
-          margin-left: 6px;
+          font-variant-numeric: tabular-nums;
         }
-        .hdr-value {
+        .hdr-line-bottom {
           font-size: 12px;
           font-weight: 600;
           color: #ffffff;
+          letter-spacing: 0.5px;
+          display: flex;
+          align-items: center;
+          gap: 6px;
           font-variant-numeric: tabular-nums;
-          flex-shrink: 0;
         }
-        .hdr-contract {
+
+        .hdr-change-text {
+          font-size: 12px;
+          font-weight: 600;
+          color: #ffffff;
+        }
+        .hdr-arrow {
+          font-size: 12px;
+          font-weight: 700;
+          color: #ffffff;
+          line-height: 1;
+        }
+
+        .hdr-contract-addr {
           font-family: 'Courier New', monospace;
           font-size: 12px;
           color: #ffffff;
-          flex-shrink: 0;
         }
-        .contract-copy-btn {
-          padding: 3px 8px;
-          background: rgba(108, 155, 210, 0.15);
-          border: 1px solid #6c9bd2;
-          border-radius: 4px;
-          color: #6c9bd2;
+        .hdr-copy-btn {
+          padding: 1px 6px;
+          background: transparent;
+          border: 1px solid #ffffff;
+          border-radius: 3px;
+          color: #ffffff;
           font-size: 12px;
           font-weight: 700;
           cursor: pointer;
           letter-spacing: 0.5px;
-          transition: all 0.2s;
+          transition: opacity 0.2s;
         }
-        .contract-copy-btn:hover {
-          background: rgba(108, 155, 210, 0.3);
-        }
+        .hdr-copy-btn:hover { opacity: 0.7; }
 
-        /* 24h stats strip */
-        .header-stats-row {
+        /* Networks / Token Tags inline group: label + value(s) on one line */
+        .hdr-inline-group {
           display: flex;
-          flex-wrap: wrap;
-          gap: 20px;
-          align-items: flex-start;
+          align-items: center;
+          gap: 6px;
+          flex-shrink: 0;
         }
-        .stat-block {
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-          min-width: 80px;
-        }
-        .stat-label {
+        .hdr-inline-label {
           font-size: 12px;
           font-weight: 700;
-          color: #8e9bae;
+          color: #ffffff;
           letter-spacing: 0.5px;
         }
-        .stat-value {
-          font-size: 12px;
-          font-weight: 700;
-          color: #e6edf5;
-          font-variant-numeric: tabular-nums;
-        }
-        .stat-value.positive { color: #2ecc71; }
-        .stat-value.negative { color: #e74c3c; }
-        .stat-block-tags { min-width: 200px; }
-        .stat-tags {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 6px;
-        }
-        .stat-tag {
-          padding: 2px 8px;
-          background: rgba(108, 155, 210, 0.1);
-          border: 1px solid rgba(108, 155, 210, 0.3);
-          border-radius: 4px;
+        .hdr-inline-value {
           font-size: 12px;
           font-weight: 600;
-          color: #6c9bd2;
+          color: #ffffff;
+        }
+        .hdr-tag {
+          padding: 1px 6px;
+          background: transparent;
+          border: 1px solid #ffffff;
+          border-radius: 3px;
+          font-size: 12px;
+          font-weight: 600;
+          color: #ffffff;
           letter-spacing: 0.5px;
         }
-        .stat-tag.hot {
-          background: rgba(243, 156, 18, 0.15);
-          border-color: #f39c12;
-          color: #f39c12;
+        .hdr-tag-hot {
+          background: #ffffff;
+          color: #0f1419;
         }
 
         /* ---- Body ---- */
