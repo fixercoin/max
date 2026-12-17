@@ -172,6 +172,21 @@ const TokenInfo: React.FC = () => {
     return solReserve;
   }, [solPool, selectedTokenForDetails]);
 
+  // 24h Vol in token amount — from pool reserves, fallback
+  const volToken = useMemo(() => {
+    if (!solPool) return 0;
+    const isTokenA = solPool.tokenA === selectedTokenForDetails;
+    const tokenReserve =
+      Number(isTokenA ? solPool.reserveA : solPool.reserveB) /
+      Math.pow(10, tokenDecimals);
+    return tokenReserve;
+  }, [solPool, selectedTokenForDetails, tokenDecimals]);
+
+  // 24h Vol(USDT) — DexScreener volume or volSOL × SOL price
+  const volUSDT = selectedPrice.volume24h > 0
+    ? selectedPrice.volume24h
+    : volSOL * solPriceUsd;
+
   // ---- Bonding curve ----
   const BONDING_CURVE_MIN_SOL = 1;
   const BONDING_CURVE_MAX_SOL = 85;
@@ -322,18 +337,26 @@ const TokenInfo: React.FC = () => {
     setSelectedTokenForDetails(mint);
   };
 
+  // FIXED: decimal format — never scientific notation
   const formatPrice = (p: number): string => {
     if (p <= 0) return '—';
-    if (p < 0.0001) return `$${p.toExponential(4)}`;
-    if (p < 0.01) return `$${p.toFixed(6)}`;
-    if (p < 1) return `$${p.toFixed(4)}`;
-    if (p < 1000) return `$${p.toFixed(2)}`;
+    if (p < 0.01) return `$${p.toFixed(8)}`;     // $0.00005821
+    if (p < 1) return `$${p.toFixed(4)}`;        // $0.5821
+    if (p < 1000) return `$${p.toFixed(2)}`;     // $58.21
     return `$${p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   };
 
   const formatChange = (c: number): string => {
     if (c === 0) return '—';
     return `${c >= 0 ? '+' : ''}${c.toFixed(2)}%`;
+  };
+
+  const formatLarge = (n: number): string => {
+    if (n <= 0) return '—';
+    if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
+    if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
+    if (n >= 1e3) return `${(n / 1e3).toFixed(2)}K`;
+    return n.toFixed(2);
   };
 
   const shortAddress = (addr: string): string => {
@@ -354,7 +377,6 @@ const TokenInfo: React.FC = () => {
   const quoteSymbol = 'USDT';
   const tradingPair = `${tokenSymbol}${quoteSymbol}`;
 
-  // ---- Change display — no "AMM SPOT" text ----
   const changeDisplay = selectedPrice.source === 'none'
     ? '—'
     : selectedPrice.change24h === 0
@@ -439,11 +461,11 @@ const TokenInfo: React.FC = () => {
           </div>
         </div>
 
-        {/* DESKTOP HEADER — single line with separators */}
+        {/* DESKTOP HEADER — single line with selective separators */}
         <div className="token-info-header">
           <div className="header-single-line">
 
-            {/* Logo */}
+            {/* Logo — NO separator after this */}
             {selectedToken?.logo ? (
               <img src={selectedToken.logo} alt={selectedToken.symbol} className="header-logo" />
             ) : (
@@ -452,14 +474,12 @@ const TokenInfo: React.FC = () => {
               </div>
             )}
 
-            <span className="hdr-sep" />
-
-            {/* Symbol — ABCUSDT */}
+            {/* Symbol — directly after logo */}
             <span className="hdr-pair">{tradingPair}</span>
 
             <span className="hdr-sep" />
 
-            {/* Price (top) + change (bottom) — no AMM SPOT text */}
+            {/* Price (top) + change (bottom) */}
             <div className="hdr-block">
               <div className="hdr-line-top">{formatPrice(selectedPrice.price)}</div>
               <div className="hdr-line-bottom">{changeDisplay}</div>
@@ -473,12 +493,22 @@ const TokenInfo: React.FC = () => {
               <div className="hdr-line-bottom">{formatPrice(high24h)}</div>
             </div>
 
-            <span className="hdr-sep" />
-
-            {/* 24h LOW */}
+            {/* 24h LOW — no separator between HIGH and LOW */}
             <div className="hdr-block">
               <div className="hdr-line-top">24h LOW</div>
               <div className="hdr-line-bottom">{formatPrice(low24h)}</div>
+            </div>
+
+            {/* 24h VOL(USDT) */}
+            <div className="hdr-block">
+              <div className="hdr-line-top">24h VOL(USDT)</div>
+              <div className="hdr-line-bottom">{formatLarge(volUSDT)}</div>
+            </div>
+
+            {/* 24h VOL(TOKEN) — no separator between the vol blocks */}
+            <div className="hdr-block">
+              <div className="hdr-line-top">24h VOL({tokenSymbol || 'TOKEN'})</div>
+              <div className="hdr-line-bottom">{formatLarge(volToken)}</div>
             </div>
 
             {/* Push Networks + Tags to the right */}
