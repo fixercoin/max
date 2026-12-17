@@ -11,7 +11,7 @@ const IPFS_UPLOAD_ENDPOINT = '/api/upload-ipfs';
 const ALLOW_DIRECT_PINATA = process.env.REACT_APP_ALLOW_DIRECT_PINATA === 'true';
 const DIRECT_PINATA_JWT = process.env.REACT_APP_PINATA_JWT;
 
-const DEFAULT_POOL_FEE_BPS = 25; // 0.25%
+const DEFAULT_POOL_FEE_BPS = 25;
 
 interface DeploymentResult {
   mint: string;
@@ -151,13 +151,11 @@ const DeployTokenPage: React.FC = () => {
     setLastDeployment(null);
 
     try {
-      // 1. Upload logo/banner to IPFS
       let logoUri: string | null = null;
       if (tokenLogoFile) { setStatus('UPLOADING LOGO TO IPFS...'); logoUri = await uploadFileToIPFS(tokenLogoFile); }
       let bannerUri: string | null = null;
       if (tokenBannerFile) { setStatus('UPLOADING BANNER TO IPFS...'); bannerUri = await uploadFileToIPFS(tokenBannerFile); }
 
-      // 2. Build metadata JSON + upload
       setStatus('UPLOADING METADATA JSON TO IPFS...');
       const metadataJson: Record<string, any> = {
         name: tokenName, symbol: tokenSymbol, description: tokenDescription || '',
@@ -170,7 +168,6 @@ const DeployTokenPage: React.FC = () => {
       if (bannerUri) metadataJson.banner = ipfsToGateway(bannerUri);
       const metadataUri = await uploadJsonToIPFS(metadataJson);
 
-      // 3. Initialize client
       setStatus('PREPARING TRANSACTION...');
       const rpcEndpoint = SOLANA_RPC_ENDPOINTS[selectedNetwork as keyof typeof SOLANA_RPC_ENDPOINTS];
       let client = dexClient;
@@ -180,7 +177,6 @@ const DeployTokenPage: React.FC = () => {
         setDexClient(client);
       }
 
-      // 4. Deploy SPL mint
       setStatus('DEPLOYING TOKEN VIA MAX DEX PROGRAM...');
       const initialSupply = Math.floor(tokenSupply * Math.pow(10, tokenDecimals));
       setStatus('WAITING FOR WALLET SIGNATURE (MINT)...');
@@ -188,7 +184,6 @@ const DeployTokenPage: React.FC = () => {
       const mintStr = mintAddress.toString();
       const tokenInfoStr = client.getTokenInfoAddress(mintAddress).toString();
 
-      // 5. Attach Metaplex metadata — BLOCKING. If this fails, deploy stops.
       setStatus('ATTACHING METADATA...');
       const metadataSig = await client.attachMetadata(
         mintAddress,
@@ -198,7 +193,6 @@ const DeployTokenPage: React.FC = () => {
         selectedNetwork
       );
 
-      // 6. Create pool with initial liquidity — after metadata confirmed
       setStatus('CREATING POOL WITH INITIAL LIQUIDITY...');
       const rawTokenLiquidity = Math.floor(initTokenAmt * Math.pow(10, tokenDecimals));
       const rawSolLiquidity = Math.floor(initSolAmt * 1e9);
@@ -213,7 +207,6 @@ const DeployTokenPage: React.FC = () => {
       );
       const poolAddress = pool.toString();
 
-      // 7. Record pool in context
       const newPool = {
         tokenA: mintStr,
         tokenB: WSOL_MINT.toBase58(),
@@ -230,7 +223,6 @@ const DeployTokenPage: React.FC = () => {
       setPools(newPools);
       localStorage.setItem('MAX_pools', JSON.stringify(newPools));
 
-      // 8. Record deployed token
       const explorerUrl = `https://explorer.solana.com/address/${mintStr}?cluster=${selectedNetwork}`;
       const poolExplorerUrl = `https://explorer.solana.com/address/${poolAddress}?cluster=${selectedNetwork}`;
 
@@ -271,7 +263,6 @@ const DeployTokenPage: React.FC = () => {
         `VIEW POOL: ${poolExplorerUrl}`
       );
 
-      // Reset form
       setTokenName('MAX TOKEN'); setTokenSymbol('MAX'); setTokenDecimals(6);
       setTokenSupply(10000000); setTokenLogo(null); setTokenLogoFile(null);
       setTokenBanner(null); setTokenBannerFile(null);
@@ -292,8 +283,48 @@ const DeployTokenPage: React.FC = () => {
   return (
     <div className="deploy-token-full-width">
       <div className="main-card">
-        <div className="single-column-container">
-          <div className="right-column">
+        <div className="two-columns-container">
+
+          {/* LEFT COLUMN (40%) — INFO ONLY */}
+          <div className="left-info-column desktop-only">
+            {/* Token preview card */}
+            <div className="preview-card">
+              <div className="preview-header">TOKEN PREVIEW</div>
+              <div className="preview-body">
+                <div className="preview-logo-wrap">
+                  {tokenLogo ? (
+                    <img src={tokenLogo} alt="logo" className="preview-logo" />
+                  ) : (
+                    <div className="preview-logo-placeholder">
+                      {tokenSymbol?.substring(0, 2) || '?'}
+                    </div>
+                  )}
+                </div>
+                <div className="preview-name">{tokenName || 'Token Name'}</div>
+                <div className="preview-symbol">{tokenSymbol || 'SYMBOL'}</div>
+                <div className="preview-supply">
+                  {tokenSupply.toLocaleString()} {tokenSymbol || 'TOKENS'}
+                </div>
+                <div className="preview-decimals">DECIMALS: {tokenDecimals}</div>
+                <div className="preview-network">NETWORK: {selectedNetwork.toUpperCase()}</div>
+              </div>
+            </div>
+
+            {/* Info footer */}
+            <div className="deployment-info-section">
+              <div className="info-text">
+                <strong>DEPLOYMENT INFO</strong><br />
+                NETWORK: SOLANA DEVNET (TEST ONLY)<br />
+                FEE: 0.05 DEVNET SOL<br />
+                LOGO & METADATA UPLOADED TO IPFS<br />
+                METADATA ATTACHED AUTOMATICALLY<br />
+                POOL + INITIAL LIQUIDITY CREATED AUTOMATICALLY
+              </div>
+            </div>
+          </div>
+
+          {/* RIGHT COLUMN (60%) — FORM ONLY */}
+          <div className="right-form-column">
             <div className="info-section">
               <div className="details-header">
                 <div className="info-section-header">TOKEN DETAILS</div>
@@ -447,7 +478,7 @@ const DeployTokenPage: React.FC = () => {
 
               <div className="action-buttons-section">
                 <button className="action-btn deploy-btn" onClick={handleDeployToken} disabled={isDeploying}>
-                  {isDeploying ? status : 'DEPLOY TOKEN + CREATE POOL'}
+                  {isDeploying ? 'DEPLOYING...' : 'DEPLOY TOKEN + CREATE POOL'}
                 </button>
               </div>
 
@@ -477,17 +508,6 @@ const DeployTokenPage: React.FC = () => {
                   </div>
                 </div>
               )}
-
-              <div className="deployment-info-section">
-                <div className="info-text">
-                  <strong>DEPLOYMENT INFO</strong><br />
-                  NETWORK: SOLANA DEVNET (TEST ONLY) -
-                  FEE: 0.05 DEVNET SOL -
-                  LOGO & METADATA UPLOADED TO IPFS -
-                  METADATA ATTACHED AUTOMATICALLY -
-                  POOL + INITIAL LIQUIDITY CREATED AUTOMATICALLY
-                </div>
-              </div>
             </div>
           </div>
         </div>
@@ -496,8 +516,113 @@ const DeployTokenPage: React.FC = () => {
       <style>{`
         .deploy-token-full-width { width: 100%; min-height: 100vh; background: linear-gradient(135deg, #0f1419 0%, #151d28 100%); padding: 0; margin: 0; }
         .main-card { width: 100%; background: rgba(12, 17, 26, 0.95); border-radius: 0; border: none; min-height: 100vh; }
-        .single-column-container { display: flex; width: 100%; }
-        .right-column { flex: 1; padding: 30px; background: rgba(12, 17, 26, 0.8); overflow-y: auto; min-height: 100vh; }
+
+        /* ---- DESKTOP: 40/60 two-column, equal height ---- */
+        .two-columns-container {
+          display: grid;
+          grid-template-columns: 40% 60%;
+          gap: 0;
+          width: 100%;
+          align-items: stretch;
+          min-height: 100vh;
+        }
+
+        /* LEFT 40% — info only */
+        .left-info-column {
+          display: flex;
+          flex-direction: column;
+          gap: 0;
+          padding: 30px 20px;
+          background: rgba(12, 17, 26, 0.8);
+          border-right: 1px solid #232a36;
+          min-height: 100vh;
+          height: 100%;
+          overflow-y: auto;
+        }
+
+        /* Preview card */
+        .preview-card {
+          background: #0c111a;
+          border: 1px solid #1e2a3a;
+          border-radius: 12px;
+          overflow: hidden;
+          margin-bottom: 20px;
+        }
+        .preview-header {
+          padding: 14px 20px;
+          background: linear-gradient(135deg, #0f1419 0%, #0c111a 100%);
+          border-bottom: 1px solid #1e2a3a;
+          font-size: 13px;
+          font-weight: 700;
+          color: #6c9bd2;
+          letter-spacing: 1px;
+        }
+        .preview-body {
+          padding: 24px 20px;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 10px;
+          text-align: center;
+        }
+        .preview-logo-wrap {
+          width: 96px;
+          height: 96px;
+          border-radius: 50%;
+          overflow: hidden;
+          border: 2px solid #6c9bd2;
+          background: #0a0e15;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          margin-bottom: 8px;
+        }
+        .preview-logo {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+        }
+        .preview-logo-placeholder {
+          font-size: 28px;
+          font-weight: 800;
+          color: #6c9bd2;
+          letter-spacing: 2px;
+        }
+        .preview-name {
+          font-size: 16px;
+          font-weight: 700;
+          color: #e6edf5;
+          letter-spacing: 1px;
+        }
+        .preview-symbol {
+          font-size: 13px;
+          font-weight: 600;
+          color: #6c9bd2;
+          letter-spacing: 1px;
+        }
+        .preview-supply {
+          font-size: 12px;
+          color: #6fcf97;
+          font-weight: 600;
+          margin-top: 6px;
+        }
+        .preview-decimals, .preview-network {
+          font-size: 11px;
+          color: #8e9bae;
+          letter-spacing: 0.5px;
+        }
+
+        /* RIGHT 60% — form only */
+        .right-form-column {
+          display: flex;
+          flex-direction: column;
+          padding: 30px;
+          background: rgba(12, 17, 26, 0.8);
+          min-height: 100vh;
+          height: 100%;
+          overflow-y: auto;
+        }
+
         .details-header { display: flex; align-items: center; justify-content: space-between; }
         .settings-toggle-btn { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; background: transparent; border: none; color: #6c9bd2; cursor: pointer; transition: all 0.2s; padding: 0; }
         .settings-toggle-btn:hover { color: #8fb4d6; }
@@ -556,11 +681,26 @@ const DeployTokenPage: React.FC = () => {
         .banner-img { width: 100%; height: 120px; object-fit: cover; border-radius: 8px; border: 2px solid #6c9bd2; }
         .action-buttons-section { padding: 20px; border-top: 1px solid #1e2a3a; display: flex; flex-direction: column; gap: 10px; }
         .action-buttons-section .action-btn { margin-bottom: 0; }
-        .deployment-info-section { padding: 20px; border-top: 1px solid #1e2a3a; background: rgba(108, 155, 210, 0.05); }
+        .deployment-info-section { padding: 20px; border-top: 1px solid #1e2a3a; background: rgba(108, 155, 210, 0.05); border-radius: 12px; margin-top: auto; }
         .deployment-info-section .info-text { margin: 0; }
         .upload-placeholder { font-size: 13px; font-weight: 600; color: #8e9bae; letter-spacing: 1px; padding: 20px; }
+
+        /* ---- MOBILE (≤ 1024px): single column, info column hidden ---- */
+        @media (max-width: 1024px) {
+          .two-columns-container {
+            display: block;
+            min-height: auto;
+          }
+          .left-info-column {
+            display: none;
+          }
+          .right-form-column {
+            min-height: 100vh;
+            padding: 20px;
+          }
+        }
+
         @media (max-width: 768px) {
-          .right-column { padding: 20px; }
           .token-details-grid { grid-template-columns: 1fr; gap: 16px; }
           .media-upload-section { grid-template-columns: 1fr; gap: 16px; }
           .info-row { flex-direction: column; gap: 5px; }
