@@ -4,11 +4,12 @@ import HomePage from './client/lib/pages/HomePage';
 import DeployTokenPage from './client/lib/pages/DeployTokenPage';
 import TokenInfo from './client/lib/pages/TokenInfo';
 import TokenDetailsPage from './client/lib/pages/TokenDetailsPage';
+import TopCoinsPage from './client/lib/pages/TopCoinsPage';
 import { AppContext, AppContextType } from './client/context/AppContext';
 import { MaxDexClient } from './client/lib/maxDexClient';
 import { Connection } from '@solana/web3.js';
 
-export type PageType = 'home' | 'deploy' | 'tokens' | 'tokenDetail';
+export type PageType = 'home' | 'deploy' | 'tokens' | 'tokenDetail' | 'topcoins';
 
 const DEVNET_RPC = 'https://devnet.helius-rpc.com/?api-key=5b23be01-d173-442f-b05a-f923a192e8b2';
 
@@ -69,6 +70,8 @@ const App: React.FC = () => {
         return <TokenInfo />;
       case 'tokenDetail':
         return <TokenDetailsPage />;
+      case 'topcoins':
+        return <TopCoinsPage />;
       default:
         return null;
     }
