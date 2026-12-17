@@ -299,20 +299,31 @@ const DeployTokenPage: React.FC = () => {
       <div className="main-card">
         <div className="two-columns-container">
 
-          {/* LEFT COLUMN (40%) — INFO ONLY */}
+          {/* LEFT COLUMN (40%) — PREVIEW ONLY */}
           <div className="left-info-column desktop-only">
             <div className="preview-card">
-              <div className="preview-header">TOKEN PREVIEW</div>
-              <div className="preview-body">
-                <div className="preview-logo-wrap">
-                  {tokenLogo ? (
-                    <img src={tokenLogo} alt="logo" className="preview-logo" />
-                  ) : (
-                    <div className="preview-logo-placeholder">
-                      {tokenSymbol?.substring(0, 2) || '?'}
-                    </div>
-                  )}
-                </div>
+              {/* Banner at top — half height */}
+              <div className="preview-banner-slot">
+                {tokenBanner ? (
+                  <img src={tokenBanner} alt="banner" className="preview-banner-img" />
+                ) : (
+                  <div className="preview-banner-empty">NO BANNER</div>
+                )}
+              </div>
+
+              {/* Logo — half overlapping the banner bottom, left side */}
+              <div className="preview-logo-wrap">
+                {tokenLogo ? (
+                  <img src={tokenLogo} alt="logo" className="preview-logo" />
+                ) : (
+                  <div className="preview-logo-placeholder">
+                    {tokenSymbol?.substring(0, 2) || '?'}
+                  </div>
+                )}
+              </div>
+
+              {/* Token name / symbol / supply */}
+              <div className="preview-info">
                 <div className="preview-name">{tokenName || 'Token Name'}</div>
                 <div className="preview-symbol">{tokenSymbol || 'SYMBOL'}</div>
                 <div className="preview-supply">
@@ -320,14 +331,6 @@ const DeployTokenPage: React.FC = () => {
                 </div>
                 <div className="preview-decimals">DECIMALS: {decimalsNum}</div>
                 <div className="preview-network">NETWORK: {selectedNetwork.toUpperCase()}</div>
-
-                {/* Banner preview */}
-                {tokenBanner && (
-                  <div className="preview-banner-wrap">
-                    <div className="preview-banner-label">BANNER</div>
-                    <img src={tokenBanner} alt="banner" className="preview-banner" />
-                  </div>
-                )}
               </div>
             </div>
           </div>
@@ -566,7 +569,6 @@ const DeployTokenPage: React.FC = () => {
         .left-info-column {
           display: flex;
           flex-direction: column;
-          gap: 0;
           padding: 30px 20px;
           background: rgba(12, 17, 26, 0.8);
           border-right: 1px solid #232a36;
@@ -575,47 +577,74 @@ const DeployTokenPage: React.FC = () => {
           overflow-y: auto;
         }
 
+        /* ---- PREVIEW CARD ---- */
         .preview-card {
           background: #0c111a;
           border: 1px solid #1e2a3a;
           border-radius: 12px;
-          overflow: hidden;
+          overflow: visible;
+          margin-bottom: 20px;
         }
-        .preview-header {
-          padding: 14px 20px;
-          background: linear-gradient(135deg, #0f1419 0%, #0c111a 100%);
-          border-bottom: 1px solid #1e2a3a;
-          font-size: 13px;
+
+        /* Banner — top, half height */
+        .preview-banner-slot {
+          width: 100%;
+          height: 100px;
+          overflow: hidden;
+          border-radius: 12px 12px 0 0;
+          background: #0a0e15;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .preview-banner-img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+        }
+        .preview-banner-empty {
+          font-size: 11px;
           font-weight: 700;
-          color: #6c9bd2;
+          color: #5a6e8a;
           letter-spacing: 1px;
         }
-        .preview-body {
-          padding: 24px 20px;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          gap: 10px;
-          text-align: center;
-        }
+
+        /* Logo — half over banner bottom, left side */
         .preview-logo-wrap {
           width: 96px;
           height: 96px;
           border-radius: 50%;
           overflow: hidden;
-          border: 2px solid #6c9bd2;
+          border: 3px solid #0c111a;
           background: #0a0e15;
           display: flex;
           align-items: center;
           justify-content: center;
-          margin-bottom: 8px;
+          /* half over the banner: pulls up 48px */
+          margin-top: -48px;
+          margin-left: 20px;
+          position: relative;
+          z-index: 2;
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
         }
-        .preview-logo { width: 100%; height: 100%; object-fit: cover; }
+        .preview-logo {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+        }
         .preview-logo-placeholder {
           font-size: 28px;
           font-weight: 800;
           color: #6c9bd2;
           letter-spacing: 2px;
+        }
+
+        /* Info — below banner+logo */
+        .preview-info {
+          padding: 12px 20px 20px;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
         }
         .preview-name {
           font-size: 16px;
@@ -633,34 +662,12 @@ const DeployTokenPage: React.FC = () => {
           font-size: 12px;
           color: #6fcf97;
           font-weight: 600;
-          margin-top: 6px;
+          margin-top: 4px;
         }
         .preview-decimals, .preview-network {
           font-size: 11px;
           color: #8e9bae;
           letter-spacing: 0.5px;
-        }
-
-        /* Banner preview inside preview card */
-        .preview-banner-wrap {
-          width: 100%;
-          margin-top: 12px;
-          display: flex;
-          flex-direction: column;
-          gap: 6px;
-        }
-        .preview-banner-label {
-          font-size: 10px;
-          font-weight: 700;
-          color: #8e9bae;
-          letter-spacing: 1px;
-        }
-        .preview-banner {
-          width: 100%;
-          height: 120px;
-          object-fit: cover;
-          border-radius: 8px;
-          border: 2px solid #6c9bd2;
         }
 
         /* RIGHT 60% — form only */
@@ -736,17 +743,9 @@ const DeployTokenPage: React.FC = () => {
 
         /* ---- MOBILE (≤ 1024px): single column, preview column hidden ---- */
         @media (max-width: 1024px) {
-          .two-columns-container {
-            display: block;
-            min-height: auto;
-          }
-          .left-info-column {
-            display: none;
-          }
-          .right-form-column {
-            min-height: 100vh;
-            padding: 20px;
-          }
+          .two-columns-container { display: block; min-height: auto; }
+          .left-info-column { display: none; }
+          .right-form-column { min-height: 100vh; padding: 20px; }
         }
 
         @media (max-width: 768px) {
