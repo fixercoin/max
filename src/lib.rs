@@ -1,4 +1,5 @@
 use anchor_lang::prelude::*;
+use anchor_lang::system_program;
 use anchor_spl::associated_token::AssociatedToken;
 use anchor_spl::token_2022::spl_token_2022::{
     extension::{transfer_fee::TransferFeeConfig, BaseStateWithExtensions, StateWithExtensions},
@@ -8,6 +9,10 @@ use anchor_spl::token_2022::spl_token_2022::instruction::AuthorityType;
 use anchor_spl::token_interface::{
     self, Burn, Mint, MintTo, SetAuthority, TokenAccount, TokenInterface, TransferChecked,
 };
+use spl_tlv_account_resolution::{
+    account::ExtraAccountMeta, seeds::Seed, state::ExtraAccountMetaList,
+};
+use spl_transfer_hook_interface::instruction::ExecuteInstruction;
 
 declare_id!("G1A5GRXGzLNnfRB7M3XggYdUoFJqFQ81c1tanwqW5zRU");
 
@@ -19,6 +24,7 @@ const MAX_SYMBOL_LEN: usize = 10;
 const WSOL_MINT: Pubkey = anchor_spl::token_2022::spl_token_2022::native_mint::ID;
 const SELL_WINDOW_SECS: i64 = 86_400;
 const SELL_CAP_BPS: u128 = 1_000;
+const HOOK_EXTRA_ACCOUNTS: usize = 3;
 
 #[program]
 pub mod max_dex {
@@ -49,13 +55,19 @@ pub mod max_dex {
             DexError::MetadataTooLong
         );
 
+        let mint_key = ctx.accounts.mint.key();
         let token_info = &mut ctx.accounts.token_info;
-        token_info.mint = ctx.accounts.mint.key();
+        token_info.mint = mint_key;
         token_info.creator = ctx.accounts.authority.key();
         token_info.name = name;
         token_info.symbol = symbol;
         token_info.decimals = decimals;
         token_info.bump = ctx.bumps.token_info;
+
+        let metas = hook_extra_metas(&mint_key)?;
+        let mut data = ctx.accounts.extra_account_metas.try_borrow_mut_data()?;
+        ExtraAccountMetaList::init::<ExecuteInstruction>(&mut data, &metas)?;
+        drop(data);
 
         if initial_supply > 0 {
             token_interface::mint_to(
@@ -135,8 +147,8 @@ pub mod max_dex {
         Ok(())
     }
 
-    pub fn add_liquidity(
-        ctx: Context<ManagePool>,
+    pub fn add_liquidity<'info>(
+        ctx: Context<'_, '_, '_, 'info, ManagePool<'info>>,
         amount_a: u64,
         amount_b: u64,
         min_lp: u64,
@@ -153,6 +165,7 @@ pub mod max_dex {
             amount_a,
             ctx.accounts.mint_a.decimals,
             &[],
+            ctx.remaining_accounts,
         )?;
         transfer_tokens(
             ctx.accounts.token_program_b.to_account_info(),
@@ -163,6 +176,7 @@ pub mod max_dex {
             amount_b,
             ctx.accounts.mint_b.decimals,
             &[],
+            ctx.remaining_accounts,
         )?;
 
         let pool_key = ctx.accounts.pool.key();
@@ -197,8 +211,8 @@ pub mod max_dex {
         Ok(())
     }
 
-    pub fn seed_pool_from_treasury(
-        ctx: Context<SeedPoolFromTreasury>,
+    pub fn seed_pool_from_treasury<'info>(
+        ctx: Context<'_, '_, '_, 'info, SeedPoolFromTreasury<'info>>,
         amount_token: u64,
         amount_sol: u64,
         min_lp: u64,
@@ -220,11 +234,6 @@ pub mod max_dex {
             ctx.accounts.pool.mint_a
         };
         require!(sol_mint == WSOL_MINT, DexError::InvalidMint);
-        require!(
-            ctx.accounts.treasury_token_program.key()
-                == *ctx.accounts.treasury_mint.to_account_info().owner,
-            DexError::InvalidMint
-        );
         require!(
             amount_token > 0 && amount_token <= ctx.accounts.treasury_token_account.amount,
             DexError::InsufficientTreasury
@@ -251,6 +260,7 @@ pub mod max_dex {
                 amount_token,
                 ctx.accounts.treasury_mint.decimals,
                 treasury_signer,
+                ctx.remaining_accounts,
             )?;
             transfer_tokens(
                 ctx.accounts.token_program_b.to_account_info(),
@@ -261,6 +271,7 @@ pub mod max_dex {
                 amount_sol,
                 ctx.accounts.mint_b.decimals,
                 &[],
+                ctx.remaining_accounts,
             )?;
         } else {
             transfer_tokens(
@@ -272,6 +283,7 @@ pub mod max_dex {
                 amount_sol,
                 ctx.accounts.mint_a.decimals,
                 &[],
+                ctx.remaining_accounts,
             )?;
             transfer_tokens(
                 ctx.accounts.token_program_b.to_account_info(),
@@ -282,6 +294,7 @@ pub mod max_dex {
                 amount_token,
                 ctx.accounts.treasury_mint.decimals,
                 treasury_signer,
+                ctx.remaining_accounts,
             )?;
         }
 
@@ -317,8 +330,8 @@ pub mod max_dex {
         Ok(())
     }
 
-    pub fn remove_liquidity(
-        ctx: Context<ManagePool>,
+    pub fn remove_liquidity<'info>(
+        ctx: Context<'_, '_, '_, 'info, ManagePool<'info>>,
         lp_amount: u64,
         min_a: u64,
         min_b: u64,
@@ -355,6 +368,7 @@ pub mod max_dex {
             amount_a,
             ctx.accounts.mint_a.decimals,
             signer,
+            ctx.remaining_accounts,
         )?;
         transfer_tokens(
             ctx.accounts.token_program_b.to_account_info(),
@@ -365,6 +379,7 @@ pub mod max_dex {
             amount_b,
             ctx.accounts.mint_b.decimals,
             signer,
+            ctx.remaining_accounts,
         )?;
 
         let pool = &mut ctx.accounts.pool;
@@ -374,8 +389,8 @@ pub mod max_dex {
         Ok(())
     }
 
-    pub fn swap(
-        ctx: Context<SwapPool>,
+    pub fn swap<'info>(
+        ctx: Context<'_, '_, '_, 'info, SwapPool<'info>>,
         amount_in: u64,
         min_out: u64,
         a_to_b: bool,
@@ -424,28 +439,14 @@ pub mod max_dex {
             } else {
                 ctx.accounts.user_token_b.amount
             };
-            let user_key = ctx.accounts.user.key();
             let now = Clock::get()?.unix_timestamp;
-            let window = &mut ctx.accounts.sell_window;
-            if window.owner == Pubkey::default() {
-                window.owner = user_key;
-                window.window_start = now;
-                window.balance_at_start = balance;
-                window.sold = 0;
-            } else if now - window.window_start >= SELL_WINDOW_SECS {
-                window.window_start = now;
-                window.balance_at_start = balance;
-                window.sold = 0;
-            }
-            let new_sold = window
-                .sold
-                .checked_add(amount_in)
-                .ok_or(DexError::MathOverflow)?;
-            require!(
-                new_sold as u128 * 10_000 <= window.balance_at_start as u128 * SELL_CAP_BPS,
-                DexError::SellLimitExceeded
-            );
-            window.sold = new_sold;
+            apply_sell(
+                &mut ctx.accounts.sell_window,
+                ctx.accounts.user.key(),
+                balance,
+                amount_in,
+                now,
+            )?;
         }
 
         let (user_in, vault_in, mint_in, program_in, decimals_in) = if a_to_b {
@@ -492,6 +493,7 @@ pub mod max_dex {
             amount_in,
             decimals_in,
             &[],
+            ctx.remaining_accounts,
         )?;
 
         let pool_key = ctx.accounts.pool.key();
@@ -506,6 +508,7 @@ pub mod max_dex {
             amount_out,
             decimals_out,
             signer,
+            ctx.remaining_accounts,
         )?;
 
         let net_in = amount_in - protocol_fee;
@@ -522,8 +525,8 @@ pub mod max_dex {
         Ok(())
     }
 
-    pub fn withdraw_protocol_fees(
-        ctx: Context<WithdrawProtocolFees>,
+    pub fn withdraw_protocol_fees<'info>(
+        ctx: Context<'_, '_, '_, 'info, WithdrawProtocolFees<'info>>,
         amount_a: u64,
         amount_b: u64,
     ) -> Result<()> {
@@ -546,6 +549,7 @@ pub mod max_dex {
                 amount_a,
                 ctx.accounts.mint_a.decimals,
                 signer,
+                ctx.remaining_accounts,
             )?;
         }
         if amount_b > 0 {
@@ -558,6 +562,7 @@ pub mod max_dex {
                 amount_b,
                 ctx.accounts.mint_b.decimals,
                 signer,
+                ctx.remaining_accounts,
             )?;
         }
 
@@ -566,6 +571,140 @@ pub mod max_dex {
         pool.protocol_fees_b -= amount_b;
         Ok(())
     }
+
+    #[interface(spl_transfer_hook_interface::execute)]
+    pub fn transfer_hook(ctx: Context<TransferHook>, amount: u64) -> Result<()> {
+        let mint_key = ctx.accounts.mint.key();
+        let (pool_authority, _) = pool_authority_address(&mint_key);
+        require_keys_eq!(
+            ctx.accounts.pool_authority.key(),
+            pool_authority,
+            DexError::InvalidHookAccount
+        );
+
+        if ctx.accounts.owner.key() == pool_authority
+            || ctx.accounts.destination_token.owner == pool_authority
+        {
+            return Ok(());
+        }
+
+        let owner = ctx.accounts.owner.key();
+        let (window_key, window_bump) = Pubkey::find_program_address(
+            &[b"sell_window", mint_key.as_ref(), owner.as_ref()],
+            &crate::ID,
+        );
+        let window_info = ctx.accounts.sell_window.to_account_info();
+        require_keys_eq!(window_info.key(), window_key, DexError::InvalidHookAccount);
+
+        let balance_before = ctx
+            .accounts
+            .source_token
+            .amount
+            .checked_add(amount)
+            .ok_or(DexError::MathOverflow)?;
+        let now = Clock::get()?.unix_timestamp;
+
+        let mut window = if window_info.data_is_empty() {
+            require!(ctx.accounts.owner.is_signer, DexError::Unauthorized);
+            let space = 8 + SellWindow::INIT_SPACE;
+            let lamports = Rent::get()?.minimum_balance(space);
+            let seeds: &[&[&[u8]]] = &[&[
+                b"sell_window",
+                mint_key.as_ref(),
+                owner.as_ref(),
+                &[window_bump],
+            ]];
+            system_program::create_account(
+                CpiContext::new_with_signer(
+                    ctx.accounts.system_program.to_account_info(),
+                    system_program::CreateAccount {
+                        from: ctx.accounts.owner.to_account_info(),
+                        to: window_info.clone(),
+                    },
+                    seeds,
+                ),
+                lamports,
+                space as u64,
+                &crate::ID,
+            )?;
+            SellWindow {
+                owner: Pubkey::default(),
+                window_start: 0,
+                balance_at_start: 0,
+                sold: 0,
+            }
+        } else {
+            require_keys_eq!(*window_info.owner, crate::ID, DexError::InvalidHookAccount);
+            let data = window_info.try_borrow_data()?;
+            SellWindow::try_deserialize(&mut &data[..])?
+        };
+
+        apply_sell(&mut window, owner, balance_before, amount, now)?;
+
+        let mut buf = Vec::with_capacity(8 + SellWindow::INIT_SPACE);
+        window.try_serialize(&mut buf)?;
+        let mut data = window_info.try_borrow_mut_data()?;
+        data[..buf.len()].copy_from_slice(&buf);
+        Ok(())
+    }
+}
+
+fn pool_address(mint: &Pubkey) -> (Pubkey, u8) {
+    let (a, b) = if *mint < WSOL_MINT {
+        (*mint, WSOL_MINT)
+    } else {
+        (WSOL_MINT, *mint)
+    };
+    Pubkey::find_program_address(&[b"pool", a.as_ref(), b.as_ref()], &crate::ID)
+}
+
+fn pool_authority_address(mint: &Pubkey) -> (Pubkey, u8) {
+    let (pool, _) = pool_address(mint);
+    Pubkey::find_program_address(&[b"pool_authority", pool.as_ref()], &crate::ID)
+}
+
+fn hook_extra_metas(mint: &Pubkey) -> Result<Vec<ExtraAccountMeta>> {
+    let (pool_authority, _) = pool_authority_address(mint);
+    Ok(vec![
+        ExtraAccountMeta::new_with_seeds(
+            &[
+                Seed::Literal {
+                    bytes: b"sell_window".to_vec(),
+                },
+                Seed::AccountKey { index: 1 },
+                Seed::AccountKey { index: 3 },
+            ],
+            false,
+            true,
+        )?,
+        ExtraAccountMeta::new_with_pubkey(&pool_authority, false, false)?,
+        ExtraAccountMeta::new_with_pubkey(&system_program::ID, false, false)?,
+    ])
+}
+
+fn apply_sell(
+    window: &mut SellWindow,
+    owner: Pubkey,
+    balance: u64,
+    amount: u64,
+    now: i64,
+) -> Result<()> {
+    if window.owner == Pubkey::default() || now - window.window_start >= SELL_WINDOW_SECS {
+        window.owner = owner;
+        window.window_start = now;
+        window.balance_at_start = balance;
+        window.sold = 0;
+    }
+    let new_sold = window
+        .sold
+        .checked_add(amount)
+        .ok_or(DexError::MathOverflow)?;
+    require!(
+        new_sold as u128 * 10_000 <= window.balance_at_start as u128 * SELL_CAP_BPS,
+        DexError::SellLimitExceeded
+    );
+    window.sold = new_sold;
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -578,6 +717,7 @@ fn transfer_tokens<'info>(
     amount: u64,
     decimals: u8,
     signer: &[&[&[u8]]],
+    remaining: &[AccountInfo<'info>],
 ) -> Result<()> {
     token_interface::transfer_checked(
         CpiContext::new_with_signer(
@@ -589,7 +729,8 @@ fn transfer_tokens<'info>(
                 authority,
             },
             signer,
-        ),
+        )
+        .with_remaining_accounts(remaining.to_vec()),
         amount,
         decimals,
     )
@@ -678,6 +819,8 @@ pub struct DeployToken<'info> {
         mint::authority = authority,
         mint::freeze_authority = authority,
         mint::token_program = token_program,
+        extensions::transfer_hook::authority = Pubkey::default(),
+        extensions::transfer_hook::program_id = crate::ID,
     )]
     pub mint: InterfaceAccount<'info, Mint>,
     #[account(
@@ -699,6 +842,15 @@ pub struct DeployToken<'info> {
         associated_token::token_program = token_program,
     )]
     pub treasury_token_account: InterfaceAccount<'info, TokenAccount>,
+    /// CHECK: Transfer hook extra account metas, initialized in deploy_token
+    #[account(
+        init,
+        payer = authority,
+        space = ExtraAccountMetaList::size_of(HOOK_EXTRA_ACCOUNTS).unwrap(),
+        seeds = [b"extra-account-metas", mint.key().as_ref()],
+        bump
+    )]
+    pub extra_account_metas: UncheckedAccount<'info>,
     pub associated_token_program: Program<'info, AssociatedToken>,
     pub system_program: Program<'info, System>,
 }
@@ -940,6 +1092,26 @@ pub struct SwapPool<'info> {
 }
 
 #[derive(Accounts)]
+pub struct TransferHook<'info> {
+    #[account(token::mint = mint)]
+    pub source_token: InterfaceAccount<'info, TokenAccount>,
+    pub mint: InterfaceAccount<'info, Mint>,
+    #[account(token::mint = mint)]
+    pub destination_token: InterfaceAccount<'info, TokenAccount>,
+    /// CHECK: Source token account authority, verified by Token-2022
+    pub owner: UncheckedAccount<'info>,
+    /// CHECK: Validated by seeds
+    #[account(seeds = [b"extra-account-metas", mint.key().as_ref()], bump)]
+    pub extra_account_metas: UncheckedAccount<'info>,
+    /// CHECK: Per-wallet sell window PDA, verified and created in the handler
+    #[account(mut)]
+    pub sell_window: UncheckedAccount<'info>,
+    /// CHECK: Pool authority of the mint's WSOL pool, verified in the handler
+    pub pool_authority: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
 pub struct WithdrawProtocolFees<'info> {
     #[account(mut)]
     pub admin: Signer<'info>,
@@ -1064,4 +1236,6 @@ pub enum DexError {
     InsufficientTreasury,
     #[msg("Signer is not authorized for this action")]
     Unauthorized,
+    #[msg("Transfer hook account does not match the expected address")]
+    InvalidHookAccount,
 }

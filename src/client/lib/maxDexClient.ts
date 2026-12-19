@@ -1,6 +1,6 @@
 import * as anchor from "@coral-xyz/anchor";
 import { Program } from "@coral-xyz/anchor";
-import { PublicKey, Keypair, Connection, SystemProgram, Transaction, VersionedTransaction, TransactionInstruction } from "@solana/web3.js";
+import { PublicKey, Keypair, Connection, SystemProgram, Transaction, VersionedTransaction, TransactionInstruction, AccountMeta } from "@solana/web3.js";
 import bs58 from "bs58";
 import {
   TOKEN_PROGRAM_ID,
@@ -25,6 +25,9 @@ const SEED_VAULT_A = Buffer.from("vault_a");
 const SEED_VAULT_B = Buffer.from("vault_b");
 const SEED_LP_MINT = Buffer.from("lp_mint");
 const SEED_TOKEN_INFO = Buffer.from("token_info");
+const SEED_TREASURY = Buffer.from("treasury");
+const SEED_SELL_WINDOW = Buffer.from("sell_window");
+const SEED_EXTRA_ACCOUNT_METAS = Buffer.from("extra-account-metas");
 
 const ATTACH_METADATA_ENDPOINT = '/api/attach-metadata';
 
@@ -47,6 +50,18 @@ export function getPoolAuthorityAddress(pool: PublicKey): PublicKey {
 
 export function getTokenInfoAddress(mint: PublicKey): PublicKey {
   return PublicKey.findProgramAddressSync([SEED_TOKEN_INFO, mint.toBuffer()], DEX_PROGRAM_ID)[0];
+}
+
+export function getTreasuryAddress(mint: PublicKey): PublicKey {
+  return PublicKey.findProgramAddressSync([SEED_TREASURY, mint.toBuffer()], DEX_PROGRAM_ID)[0];
+}
+
+export function getExtraAccountMetasAddress(mint: PublicKey): PublicKey {
+  return PublicKey.findProgramAddressSync([SEED_EXTRA_ACCOUNT_METAS, mint.toBuffer()], DEX_PROGRAM_ID)[0];
+}
+
+export function getSellWindowAddress(mint: PublicKey, owner: PublicKey): PublicKey {
+  return PublicKey.findProgramAddressSync([SEED_SELL_WINDOW, mint.toBuffer(), owner.toBuffer()], DEX_PROGRAM_ID)[0];
 }
 
 export class MaxDexClient {
@@ -221,16 +236,18 @@ export class MaxDexClient {
       .deployToken(name, symbol, decimals, new anchor.BN(initialSupply))
       .accounts({
         authority,
-        tokenProgram: TOKEN_PROGRAM_ID,
+        tokenProgram: TOKEN_2022_PROGRAM_ID,
         mint: mintKeypair.publicKey,
         tokenInfo: getTokenInfoAddress(mintKeypair.publicKey),
-        authorityTokenAccount: getAssociatedTokenAddressSync(
+        treasury: getTreasuryAddress(mintKeypair.publicKey),
+        treasuryTokenAccount: getAssociatedTokenAddressSync(
           mintKeypair.publicKey,
-          authority,
-          false,
-          TOKEN_PROGRAM_ID,
+          getTreasuryAddress(mintKeypair.publicKey),
+          true,
+          TOKEN_2022_PROGRAM_ID,
           ASSOCIATED_TOKEN_PROGRAM_ID
         ),
+        extraAccountMetas: getExtraAccountMetasAddress(mintKeypair.publicKey),
         associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
       } as any)
@@ -430,6 +447,74 @@ export class MaxDexClient {
     return wSolAta;
   }
 
+  private async buildPoolRemainingAccounts(
+    pool: PublicKey,
+    mintA: PublicKey,
+    mintB: PublicKey,
+    user: PublicKey
+  ): Promise<AccountMeta[]> {
+    const programs = await Promise.all([this.getTokenProgramId(mintA), this.getTokenProgramId(mintB)]);
+    const hookedMints = [mintA, mintB].filter((_, i) => programs[i].equals(TOKEN_2022_PROGRAM_ID));
+    if (hookedMints.length === 0) return [];
+
+    const poolAuthority = getPoolAuthorityAddress(pool);
+    const metas = new Map<string, AccountMeta>();
+    const add = (pubkey: PublicKey, isWritable: boolean) => {
+      const key = pubkey.toBase58();
+      const existing = metas.get(key);
+      if (existing) existing.isWritable = existing.isWritable || isWritable;
+      else metas.set(key, { pubkey, isSigner: false, isWritable });
+    };
+    for (const mint of hookedMints) {
+      add(getExtraAccountMetasAddress(mint), false);
+      add(getSellWindowAddress(mint, user), true);
+      add(getSellWindowAddress(mint, poolAuthority), true);
+    }
+    add(poolAuthority, false);
+    add(SystemProgram.programId, false);
+    add(DEX_PROGRAM_ID, false);
+    return [...metas.values()];
+  }
+
+  private async getTreasuryBalance(mint: PublicKey): Promise<bigint> {
+    const tokenProgram = await this.getTokenProgramId(mint);
+    const treasuryAta = getAssociatedTokenAddressSync(
+      mint,
+      getTreasuryAddress(mint),
+      true,
+      tokenProgram,
+      ASSOCIATED_TOKEN_PROGRAM_ID
+    );
+    const balance = await this.connection.getTokenAccountBalance(treasuryAta).catch(() => null);
+    return balance ? BigInt(balance.value.amount) : BigInt(0);
+  }
+
+  private async buildSeedFromTreasuryIx(
+    mint: PublicKey,
+    poolAccounts: any,
+    amountToken: number,
+    amountSol: number,
+    minLp: number,
+    user: PublicKey,
+    remainingAccounts: AccountMeta[]
+  ): Promise<TransactionInstruction> {
+    const treasury = getTreasuryAddress(mint);
+    const tokenProgram = await this.getTokenProgramId(mint);
+    return this.program.methods
+      .seedPoolFromTreasury(new anchor.BN(amountToken), new anchor.BN(amountSol), new anchor.BN(minLp))
+      .accounts({
+        user,
+        ...poolAccounts,
+        treasuryTokenProgram: tokenProgram,
+        treasuryMint: mint,
+        tokenInfo: getTokenInfoAddress(mint),
+        treasury,
+        treasuryTokenAccount: getAssociatedTokenAddressSync(mint, treasury, true, tokenProgram, ASSOCIATED_TOKEN_PROGRAM_ID),
+      } as any)
+      .remainingAccounts(remainingAccounts)
+      .instruction();
+  }
+
   // ---- createPoolWithLiquidity: bundles createPool + wrap SOL + addLiquidity in one tx ----
 
   async createPoolWithLiquidity(
@@ -504,13 +589,32 @@ export class MaxDexClient {
 
     const poolAccountLike = { mintA, mintB, vaultA: PublicKey.findProgramAddressSync([SEED_VAULT_A, pool.toBuffer()], DEX_PROGRAM_ID)[0], vaultB: PublicKey.findProgramAddressSync([SEED_VAULT_B, pool.toBuffer()], DEX_PROGRAM_ID)[0], lpMint: PublicKey.findProgramAddressSync([SEED_LP_MINT, pool.toBuffer()], DEX_PROGRAM_ID)[0] };
     const accounts = await this.buildPoolAccounts(pool, poolAccountLike, userPublicKey);
+    const remainingAccounts = await this.buildPoolRemainingAccounts(pool, mintA, mintB, userPublicKey);
 
-    const addLiquidityIx = await this.program.methods
-      .addLiquidity(new anchor.BN(onChainAmountA), new anchor.BN(onChainAmountB), new anchor.BN(minLp))
-      .accounts({ user: userPublicKey, ...accounts } as any)
-      .instruction();
-
-    instructions.push(addLiquidityIx);
+    const tokenMint = isSolA ? tokenB : tokenA;
+    const treasuryBalance = isSolA || isSolB ? await this.getTreasuryBalance(tokenMint) : BigInt(0);
+    if (treasuryBalance > BigInt(0)) {
+      const tokenInfo = await this.program.account.tokenInfo.fetch(getTokenInfoAddress(tokenMint)) as any;
+      if (!tokenInfo.creator.equals(userPublicKey)) {
+        throw new Error('Only the token creator can seed this pool from the treasury');
+      }
+      const amountToken = isSolA ? amountB : amountA;
+      const amountSol = isSolA ? amountA : amountB;
+      if (BigInt(amountToken) > treasuryBalance) {
+        throw new Error('Token amount exceeds the treasury balance');
+      }
+      const seedIx = await this.buildSeedFromTreasuryIx(
+        tokenMint, accounts, amountToken, amountSol, minLp, userPublicKey, remainingAccounts
+      );
+      instructions.push(seedIx);
+    } else {
+      const addLiquidityIx = await this.program.methods
+        .addLiquidity(new anchor.BN(onChainAmountA), new anchor.BN(onChainAmountB), new anchor.BN(minLp))
+        .accounts({ user: userPublicKey, ...accounts } as any)
+        .remainingAccounts(remainingAccounts)
+        .instruction();
+      instructions.push(addLiquidityIx);
+    }
 
     const tx = new Transaction().add(...instructions);
     const signature = await this.signAndSendWithRetry(tx, extraSigners);
@@ -540,6 +644,7 @@ export class MaxDexClient {
     const ix = await this.program.methods
       .addLiquidity(new anchor.BN(onChainAmountA), new anchor.BN(onChainAmountB), new anchor.BN(minLp))
       .accounts({ user: userPublicKey, ...accounts } as any)
+      .remainingAccounts(await this.buildPoolRemainingAccounts(pool, poolAccount.mintA, poolAccount.mintB, userPublicKey))
       .instruction();
 
     const tx = new Transaction().add(ix);
@@ -554,6 +659,7 @@ export class MaxDexClient {
     const ix = await this.program.methods
       .removeLiquidity(new anchor.BN(lpAmount), new anchor.BN(minA), new anchor.BN(minB))
       .accounts({ user: userPublicKey, ...accounts } as any)
+      .remainingAccounts(await this.buildPoolRemainingAccounts(pool, poolAccount.mintA, poolAccount.mintB, userPublicKey))
       .instruction();
 
     const tx = new Transaction().add(ix);
@@ -578,6 +684,7 @@ export class MaxDexClient {
     const ix = await this.program.methods
       .swap(new anchor.BN(amountIn), new anchor.BN(minAmountOut), aToB)
       .accounts({ user: userPublicKey, ...accounts } as any)
+      .remainingAccounts(await this.buildPoolRemainingAccounts(pool, poolAccount.mintA, poolAccount.mintB, userPublicKey))
       .instruction();
 
     const tx = new Transaction().add(ix);
@@ -610,6 +717,7 @@ export class MaxDexClient {
         associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
       } as any)
+      .remainingAccounts(await this.buildPoolRemainingAccounts(pool, poolAccount.mintA, poolAccount.mintB, adminPublicKey))
       .instruction();
 
     const tx = new Transaction().add(ix);
