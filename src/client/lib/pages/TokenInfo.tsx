@@ -39,6 +39,8 @@ const TokenInfo: React.FC = () => {
   } = useAppContext();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [mobileSearch, setMobileSearch] = useState('');
+  const [mobileSelectedMint, setMobileSelectedMint] = useState<string | null>(null);
   const [trades, setTrades] = useState<TradeRow[]>([]);
   const [loadingTrades, setLoadingTrades] = useState(false);
   const [swapAmount, setSwapAmount] = useState('');
@@ -102,6 +104,11 @@ const TokenInfo: React.FC = () => {
     [deployedTokens, selectedTokenForDetails]
   );
 
+  const mobileSelectedToken = useMemo(
+    () => deployedTokens.find((t) => t.mint === mobileSelectedMint) || null,
+    [deployedTokens, mobileSelectedMint]
+  );
+
   const network = selectedToken?.network || 'devnet';
   const rpcEndpoint = RPC_BY_NETWORK[network] || RPC_BY_NETWORK.devnet;
 
@@ -139,6 +146,16 @@ const TokenInfo: React.FC = () => {
       token.mint?.toLowerCase().includes(q)
     );
   }, [ranked, searchQuery]);
+
+  const mobileFiltered = useMemo(() => {
+    const q = mobileSearch.trim().toLowerCase();
+    if (!q) return [];
+    return ranked.filter(({ token }) =>
+      token.name?.toLowerCase().includes(q) ||
+      token.symbol?.toLowerCase().includes(q) ||
+      token.mint?.toLowerCase().includes(q)
+    );
+  }, [ranked, mobileSearch]);
 
   const poolsWithToken = useMemo(
     () =>
@@ -188,7 +205,6 @@ const TokenInfo: React.FC = () => {
     ? selectedPrice.volume24h
     : volSOL * solPriceUsd;
 
-  // ---- Bonding curve ----
   const BONDING_CURVE_MIN_SOL = 1;
   const BONDING_CURVE_MAX_SOL = 85;
   const currentSolReserve = volSOL;
@@ -297,7 +313,6 @@ const TokenInfo: React.FC = () => {
     setIsSwapping(true);
     try {
       if (!isSell) {
-        // Validate native SOL balance before wrapping
         const connection = new Connection(rpcEndpoint, 'confirmed');
         const native = await connection.getBalance(userPubkey);
         if (native < amountInRaw) {
@@ -346,11 +361,13 @@ const TokenInfo: React.FC = () => {
 
   const handleTokenSelect = (mint: string) => {
     setSelectedTokenForDetails(mint);
-    if (window.innerWidth <= 1024) {
-      setTimeout(() => {
-        document.querySelector('.mobile-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 50);
-    }
+  };
+
+  const handleMobileTokenSelect = (mint: string) => {
+    setMobileSelectedMint(mint);
+    setSelectedTokenForDetails(mint);
+    setMobileSearch('');
+    setMobileTab('chart');
   };
 
   const formatPrice = (p: number): string => {
@@ -566,80 +583,88 @@ const TokenInfo: React.FC = () => {
     </div>
   );
 
+  const mobilePrice = mobileSelectedToken ? computePrice(mobileSelectedToken) : null;
+  const mobilePriceNow = mobilePrice?.price ?? 0;
+  const mobileChange = mobilePrice?.change24h ?? 0;
+  const mobileHigh24h = mobilePriceNow > 0 ? mobilePriceNow * (1 + Math.max(mobileChange, 0) / 100) : 0;
+  const mobileLow24h = mobilePriceNow > 0 ? mobilePriceNow * (1 - Math.max(-mobileChange, 0) / 100) : 0;
+  const mobileChangeDisplay = !mobilePrice || mobilePrice.source === 'none'
+    ? '—'
+    : mobileChange === 0
+      ? '—'
+      : formatChange(mobileChange);
+
   return (
     <div className="token-info-page">
       {/* MOBILE */}
       <div className="mobile-header">
-        <div className="mobile-marquee">
-          <div className="mobile-marquee-track">
-            {marqueeItems}
-            {marqueeItems}
-          </div>
-        </div>
-
         <div className="mobile-search-wrap">
           <input
             type="text"
             className="mobile-search-input"
             placeholder="Search tokens by name, symbol, or mint..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            value={mobileSearch}
+            onChange={(e) => {
+              setMobileSearch(e.target.value);
+              if (mobileSelectedMint) setMobileSelectedMint(null);
+            }}
           />
         </div>
 
-        <div className="mobile-token-list">
-          {filtered.length === 0 ? (
-            <div className="mobile-list-empty">
-              {deployedTokens.length === 0 ? 'NO TOKENS DEPLOYED YET' : 'NO TOKENS MATCH YOUR SEARCH'}
-            </div>
-          ) : (
-            filtered.map(({ token, price, change24h, source }, idx) => (
-              <div
-                key={token.mint}
-                className={`mobile-token-row ${selectedTokenForDetails === token.mint ? 'active' : ''}`}
-                onClick={() => handleTokenSelect(token.mint)}
-              >
-                <div className="mobile-token-rank">{idx + 1}</div>
-                {token.logo ? (
-                  <img src={token.logo} alt={token.symbol} className="mobile-token-logo" />
-                ) : (
-                  <div className="mobile-token-logo-placeholder">
-                    {token.symbol?.substring(0, 2)}
+        {/* Show search results ONLY when user has typed a query */}
+        {mobileSearch.trim().length > 0 && (
+          <div className="mobile-token-list">
+            {mobileFiltered.length === 0 ? (
+              <div className="mobile-list-empty">NO TOKENS MATCH YOUR SEARCH</div>
+            ) : (
+              mobileFiltered.map(({ token, price, change24h, source }, idx) => (
+                <div
+                  key={token.mint}
+                  className="mobile-token-row"
+                  onClick={() => handleMobileTokenSelect(token.mint)}
+                >
+                  <div className="mobile-token-rank">{idx + 1}</div>
+                  {token.logo ? (
+                    <img src={token.logo} alt={token.symbol} className="mobile-token-logo" />
+                  ) : (
+                    <div className="mobile-token-logo-placeholder">
+                      {token.symbol?.substring(0, 2)}
+                    </div>
+                  )}
+                  <div className="mobile-token-text">
+                    <div className="mobile-token-name">{token.name}</div>
+                    <div className="mobile-token-symbol">{token.symbol}</div>
                   </div>
-                )}
-                <div className="mobile-token-text">
-                  <div className="mobile-token-name">{token.name}</div>
-                  <div className="mobile-token-symbol">{token.symbol}</div>
-                </div>
-                <div className="mobile-token-right">
-                  <div className="mobile-token-price">{formatPrice(price)}</div>
-                  <div className="mobile-token-change">
-                    {source === 'none' ? '—' : change24h === 0 ? '—' : formatChange(change24h)}
+                  <div className="mobile-token-right">
+                    <div className="mobile-token-price">{formatPrice(price)}</div>
+                    <div className="mobile-token-change">
+                      {source === 'none' ? '—' : change24h === 0 ? '—' : formatChange(change24h)}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))
-          )}
-        </div>
+              ))
+            )}
+          </div>
+        )}
 
-        {/* MOBILE DETAIL CARD */}
-        {selectedToken && (
+        {/* Selected token detail card — only after user selects from search results */}
+        {mobileSelectedToken && mobilePrice && (
           <div className="mobile-detail">
             <div className="mobile-detail-head">
-              {selectedToken.logo ? (
-                <img src={selectedToken.logo} alt={selectedToken.symbol} className="mobile-detail-logo" />
+              {mobileSelectedToken.logo ? (
+                <img src={mobileSelectedToken.logo} alt={mobileSelectedToken.symbol} className="mobile-detail-logo" />
               ) : (
                 <div className="mobile-detail-logo-placeholder">
-                  {selectedToken.symbol?.substring(0, 2)}
+                  {mobileSelectedToken.symbol?.substring(0, 2)}
                 </div>
               )}
               <div className="mobile-detail-title">
-                <div className="mobile-detail-name">{selectedToken.name}</div>
-                <div className="mobile-detail-symbol">{selectedToken.symbol} / USDT</div>
+                <div className="mobile-detail-name">{mobileSelectedToken.name}</div>
+                <div className="mobile-detail-symbol">{mobileSelectedToken.symbol} / USDT</div>
               </div>
               <div className="mobile-detail-price">
-                <div className="mobile-detail-price-val">{formatPrice(selectedPrice.price)}</div>
-                <div className="mobile-detail-price-chg">{changeDisplay}</div>
+                <div className="mobile-detail-price-val">{formatPrice(mobilePriceNow)}</div>
+                <div className="mobile-detail-price-chg">{mobileChangeDisplay}</div>
               </div>
             </div>
 
@@ -658,7 +683,7 @@ const TokenInfo: React.FC = () => {
             {mobileTab === 'chart' && (
               <div className="mobile-tab-panel">
                 <iframe
-                  src={`https://birdeye.so/token/${selectedTokenForDetails}?chain=solana`}
+                  src={`https://birdeye.so/token/${mobileSelectedMint}?chain=solana`}
                   className="chart-iframe"
                   title="Token Chart"
                   allow="clipboard-write"
@@ -682,17 +707,17 @@ const TokenInfo: React.FC = () => {
             {mobileTab === 'info' && (
               <div className="mobile-tab-panel">
                 <div className="mobile-info-grid">
-                  <div><span>PRICE</span><span>{formatPrice(selectedPrice.price)}</span></div>
-                  <div><span>24h CHANGE</span><span>{changeDisplay}</span></div>
-                  <div><span>24h HIGH</span><span>{formatPrice(high24h)}</span></div>
-                  <div><span>24h LOW</span><span>{formatPrice(low24h)}</span></div>
-                  <div><span>24h VOL(USDT)</span><span>{formatLarge(volUSDT)}</span></div>
-                  <div><span>24h VOL({tokenSymbol || 'TOKEN'})</span><span>{formatLarge(volToken)}</span></div>
+                  <div><span>PRICE</span><span>{formatPrice(mobilePriceNow)}</span></div>
+                  <div><span>24h CHANGE</span><span>{mobileChangeDisplay}</span></div>
+                  <div><span>24h HIGH</span><span>{formatPrice(mobileHigh24h)}</span></div>
+                  <div><span>24h LOW</span><span>{formatPrice(mobileLow24h)}</span></div>
+                  <div><span>24h VOL(USDT)</span><span>{formatLarge(mobilePrice.volume24h)}</span></div>
+                  <div><span>24h VOL({mobileSelectedToken.symbol || 'TOKEN'})</span><span>{formatLarge(volToken)}</span></div>
                   <div><span>NETWORK</span><span>SOLANA</span></div>
                   <div>
                     <span>MINT</span>
                     <span className="mobile-mint-row" onClick={handleCopyAddress}>
-                      {shortAddress(selectedToken.mint)}
+                      {shortAddress(mobileSelectedToken.mint)}
                       {copiedAddress ? ' ✓' : ''}
                     </span>
                   </div>
@@ -772,7 +797,6 @@ const TokenInfo: React.FC = () => {
         </div>
 
         <div className="token-info-body">
-          {/* LEFT: token list */}
           <div className="col-left">
             <div className="col-header">
               <span>TOKENS</span>
@@ -823,7 +847,6 @@ const TokenInfo: React.FC = () => {
             </div>
           </div>
 
-          {/* CENTER: chart */}
           <div className="col-center">
             <div className="chart-header">
               <span>CHART</span>
@@ -843,7 +866,6 @@ const TokenInfo: React.FC = () => {
             </div>
           </div>
 
-          {/* RIGHT: swap + bonding curve + order book */}
           <div className="col-right">
             {renderSwapPanel()}
             {renderBondingPanel()}
@@ -858,7 +880,6 @@ const TokenInfo: React.FC = () => {
         .mobile-header { display: none; }
         .desktop-layout { display: flex; flex-direction: column; width: 100%; }
 
-        /* ---- TOKEN MARQUEE ---- */
         .desktop-marquee {
           width: 100%;
           overflow: hidden;
@@ -889,7 +910,6 @@ const TokenInfo: React.FC = () => {
         .marquee-price { color: #ffffff; font-variant-numeric: tabular-nums; }
         .marquee-change { color: #ffffff; }
 
-        /* ---- SINGLE-LINE HEADER ---- */
         .token-info-header {
           padding: 10px 20px;
           background: rgba(12, 17, 26, 0.95);
@@ -1000,7 +1020,6 @@ const TokenInfo: React.FC = () => {
           color: #0f1419;
         }
 
-        /* ---- Body ---- */
         .token-info-body { display: grid; grid-template-columns: 300px 1fr 340px; gap: 12px; padding: 12px; flex: 1; min-height: 0; }
         .col-left { display: flex; flex-direction: column; background: rgba(12, 17, 26, 0.9); border: 1px solid #232a36; border-radius: 12px; overflow: hidden; min-height: 0; }
         .col-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; background: linear-gradient(135deg, #0f1419 0%, #0c111a 100%); border-bottom: 1px solid #232a36; font-size: 12px; font-weight: 700; color: #6c9bd2; letter-spacing: 1px; }
@@ -1109,7 +1128,6 @@ const TokenInfo: React.FC = () => {
         .token-list::-webkit-scrollbar, .trades-list::-webkit-scrollbar, .col-right::-webkit-scrollbar { width: 5px; }
         .token-list::-webkit-scrollbar-thumb, .trades-list::-webkit-scrollbar-thumb, .col-right::-webkit-scrollbar-thumb { background: #232a36; border-radius: 3px; }
 
-        /* ---- MOBILE ---- */
         @media (max-width: 1024px) {
           .desktop-layout { display: none !important; }
 
@@ -1121,23 +1139,6 @@ const TokenInfo: React.FC = () => {
             padding: 12px;
             background: rgba(12, 17, 26, 0.95);
             min-height: 100vh;
-          }
-
-          .mobile-marquee {
-            width: 100%;
-            overflow: hidden;
-            background: linear-gradient(90deg, rgba(108, 155, 210, 0.15), rgba(108, 155, 210, 0.05), rgba(108, 155, 210, 0.15));
-            border-top: 1px solid #232a36;
-            border-bottom: 1px solid #232a36;
-            padding: 8px 0;
-          }
-          .mobile-marquee-track {
-            display: inline-flex;
-            white-space: nowrap;
-            animation: marquee 30s linear infinite;
-            font-size: 12px;
-            font-weight: 700;
-            letter-spacing: 1px;
           }
 
           .mobile-search-wrap { width: 100%; padding: 0 4px; }
@@ -1175,7 +1176,6 @@ const TokenInfo: React.FC = () => {
             transition: all 0.2s;
           }
           .mobile-token-row:hover { border-color: #6c9bd2; }
-          .mobile-token-row.active { background: rgba(108, 155, 210, 0.15); border-color: #6c9bd2; }
           .mobile-token-rank { font-size: 12px; font-weight: 700; color: #6c9bd2; text-align: center; }
           .mobile-token-logo, .mobile-token-logo-placeholder { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
           .mobile-token-logo-placeholder { background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%); display: flex; align-items: center; justify-content: center; color: white; font-weight: 700; font-size: 11px; }
@@ -1186,7 +1186,6 @@ const TokenInfo: React.FC = () => {
           .mobile-token-price { font-size: 12px; font-weight: 600; color: #e6edf5; font-variant-numeric: tabular-nums; }
           .mobile-token-change { font-size: 10px; font-weight: 600; color: #e6edf5; font-variant-numeric: tabular-nums; }
 
-          /* MOBILE DETAIL CARD */
           .mobile-detail {
             width: 100%;
             background: rgba(12, 17, 26, 0.95);
