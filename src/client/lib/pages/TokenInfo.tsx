@@ -147,9 +147,10 @@ const TokenInfo: React.FC = () => {
     );
   }, [ranked, searchQuery]);
 
+  // Mobile: if search is empty, show all deployed tokens; if typed, filter
   const mobileFiltered = useMemo(() => {
     const q = mobileSearch.trim().toLowerCase();
-    if (!q) return [];
+    if (!q) return ranked;
     return ranked.filter(({ token }) =>
       token.name?.toLowerCase().includes(q) ||
       token.symbol?.toLowerCase().includes(q) ||
@@ -366,8 +367,10 @@ const TokenInfo: React.FC = () => {
   const handleMobileTokenSelect = (mint: string) => {
     setMobileSelectedMint(mint);
     setSelectedTokenForDetails(mint);
-    setMobileSearch('');
     setMobileTab('chart');
+    setTimeout(() => {
+      document.querySelector('.mobile-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
   };
 
   const formatPrice = (p: number): string => {
@@ -611,43 +614,45 @@ const TokenInfo: React.FC = () => {
           />
         </div>
 
-        {/* Show search results ONLY when user has typed a query */}
-        {mobileSearch.trim().length > 0 && (
-          <div className="mobile-token-list">
-            {mobileFiltered.length === 0 ? (
-              <div className="mobile-list-empty">NO TOKENS MATCH YOUR SEARCH</div>
-            ) : (
-              mobileFiltered.map(({ token, price, change24h, source }, idx) => (
-                <div
-                  key={token.mint}
-                  className="mobile-token-row"
-                  onClick={() => handleMobileTokenSelect(token.mint)}
-                >
-                  <div className="mobile-token-rank">{idx + 1}</div>
-                  {token.logo ? (
-                    <img src={token.logo} alt={token.symbol} className="mobile-token-logo" />
-                  ) : (
-                    <div className="mobile-token-logo-placeholder">
-                      {token.symbol?.substring(0, 2)}
-                    </div>
-                  )}
-                  <div className="mobile-token-text">
-                    <div className="mobile-token-name">{token.name}</div>
-                    <div className="mobile-token-symbol">{token.symbol}</div>
+        {/* ALL deployed token cards (or search-filtered) always shown under the search field */}
+        <div className="mobile-token-list">
+          {mobileFiltered.length === 0 ? (
+            <div className="mobile-list-empty">
+              {deployedTokens.length === 0
+                ? 'NO TOKENS DEPLOYED YET'
+                : 'NO TOKENS MATCH YOUR SEARCH'}
+            </div>
+          ) : (
+            mobileFiltered.map(({ token, price, change24h, source }, idx) => (
+              <div
+                key={token.mint}
+                className={`mobile-token-row ${mobileSelectedMint === token.mint ? 'active' : ''}`}
+                onClick={() => handleMobileTokenSelect(token.mint)}
+              >
+                <div className="mobile-token-rank">{idx + 1}</div>
+                {token.logo ? (
+                  <img src={token.logo} alt={token.symbol} className="mobile-token-logo" />
+                ) : (
+                  <div className="mobile-token-logo-placeholder">
+                    {token.symbol?.substring(0, 2)}
                   </div>
-                  <div className="mobile-token-right">
-                    <div className="mobile-token-price">{formatPrice(price)}</div>
-                    <div className="mobile-token-change">
-                      {source === 'none' ? '—' : change24h === 0 ? '—' : formatChange(change24h)}
-                    </div>
+                )}
+                <div className="mobile-token-text">
+                  <div className="mobile-token-name">{token.name}</div>
+                  <div className="mobile-token-symbol">{token.symbol}</div>
+                </div>
+                <div className="mobile-token-right">
+                  <div className="mobile-token-price">{formatPrice(price)}</div>
+                  <div className="mobile-token-change">
+                    {source === 'none' ? '—' : change24h === 0 ? '—' : formatChange(change24h)}
                   </div>
                 </div>
-              ))
-            )}
-          </div>
-        )}
+              </div>
+            ))
+          )}
+        </div>
 
-        {/* Selected token detail card — only after user selects from search results */}
+        {/* Selected token detail card — shown after user clicks a token card or search result */}
         {mobileSelectedToken && mobilePrice && (
           <div className="mobile-detail">
             <div className="mobile-detail-head">
@@ -1176,6 +1181,7 @@ const TokenInfo: React.FC = () => {
             transition: all 0.2s;
           }
           .mobile-token-row:hover { border-color: #6c9bd2; }
+          .mobile-token-row.active { background: rgba(108, 155, 210, 0.15); border-color: #6c9bd2; }
           .mobile-token-rank { font-size: 12px; font-weight: 700; color: #6c9bd2; text-align: center; }
           .mobile-token-logo, .mobile-token-logo-placeholder { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
           .mobile-token-logo-placeholder { background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%); display: flex; align-items: center; justify-content: center; color: white; font-weight: 700; font-size: 11px; }
