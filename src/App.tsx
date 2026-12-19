@@ -7,7 +7,7 @@ import TokenDetailsPage from './client/lib/pages/TokenDetailsPage';
 import TopCoinsPage from './client/lib/pages/TopCoinsPage';
 import { AppContext, AppContextType } from './client/context/AppContext';
 import { MaxDexClient } from './client/lib/maxDexClient';
-import { Connection } from '@solana/web3.js';
+import { Connection, Keypair } from '@solana/web3.js';
 
 export type PageType = 'home' | 'deploy' | 'tokens' | 'tokenDetail' | 'topcoins';
 
@@ -30,6 +30,41 @@ const App: React.FC = () => {
     if (savedPools) {
       try { setPools(JSON.parse(savedPools)); } catch (e) { console.error(e); }
     }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const readOnlyWallet = {
+          publicKey: Keypair.generate().publicKey,
+          signTransaction: async (tx: any) => tx,
+        };
+        const reader = new MaxDexClient(new Connection(DEVNET_RPC), readOnlyWallet);
+        const [chainTokens, chainPools] = await Promise.all([
+          reader.getAllTokens(),
+          reader.getAllPools().catch(() => []),
+        ]);
+        if (cancelled) return;
+        setDeployedTokens((prev) => {
+          const byMint = new Map(prev.map((t) => [t.mint, t]));
+          for (const t of chainTokens) {
+            byMint.set(t.mint, { ...t, ...(byMint.get(t.mint) || {}) });
+          }
+          return Array.from(byMint.values());
+        });
+        setPools((prev) => {
+          const byAddr = new Map(prev.map((p) => [p.poolAddress, p]));
+          for (const p of chainPools) {
+            byAddr.set(p.poolAddress, { ...(byAddr.get(p.poolAddress) || {}), ...p });
+          }
+          return Array.from(byAddr.values());
+        });
+      } catch (e) {
+        console.error('Failed to load on-chain tokens:', e);
+      }
+    })();
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {

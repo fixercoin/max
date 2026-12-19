@@ -686,6 +686,19 @@ export class MaxDexClient {
     return { amount: Number(account.amount) };
   }
 
+  async getAllTokens(): Promise<any[]> {
+    const accounts = await this.program.account.tokenInfo.all();
+    return accounts.map(({ publicKey, account }: any) => ({
+      mint: account.mint.toString(),
+      name: account.name,
+      symbol: account.symbol,
+      decimals: account.decimals,
+      creator: account.creator.toString(),
+      metadataAddress: publicKey.toString(),
+      network: 'devnet',
+    }));
+  }
+
   async getAllPools(): Promise<any[]> {
     const accounts = await this.program.account.pool.all();
     return accounts.map(({ publicKey, account }: any) => ({
