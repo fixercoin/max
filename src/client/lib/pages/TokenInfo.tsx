@@ -26,6 +26,8 @@ interface ComputedPrice {
   source: 'dexscreener' | 'pool' | 'none';
 }
 
+type MobileTab = 'chart' | 'swap' | 'holder' | 'info';
+
 const TokenInfo: React.FC = () => {
   const {
     deployedTokens,
@@ -47,6 +49,7 @@ const TokenInfo: React.FC = () => {
   const [tokenBalance, setTokenBalance] = useState<number | null>(null);
   const [loadingBalance, setLoadingBalance] = useState(false);
   const [copiedAddress, setCopiedAddress] = useState(false);
+  const [mobileTab, setMobileTab] = useState<MobileTab>('chart');
 
   const tokenMints = useMemo(
     () => [...deployedTokens.map((t) => t.mint), SOL_MINT],
@@ -172,7 +175,6 @@ const TokenInfo: React.FC = () => {
     return solReserve;
   }, [solPool, selectedTokenForDetails]);
 
-  // 24h Vol in token amount — from pool reserves, fallback
   const volToken = useMemo(() => {
     if (!solPool) return 0;
     const isTokenA = solPool.tokenA === selectedTokenForDetails;
@@ -182,7 +184,6 @@ const TokenInfo: React.FC = () => {
     return tokenReserve;
   }, [solPool, selectedTokenForDetails, tokenDecimals]);
 
-  // 24h Vol(USDT) — DexScreener volume or volSOL × SOL price
   const volUSDT = selectedPrice.volume24h > 0
     ? selectedPrice.volume24h
     : volSOL * solPriceUsd;
@@ -247,12 +248,14 @@ const TokenInfo: React.FC = () => {
     setLoadingBalance(true);
     try {
       const userPubkey = new PublicKey(wallet.publicKey);
-      const solPubkey = new PublicKey(SOL_MINT);
+
+      // Native SOL balance from RPC (not wSOL ATA)
+      const connection = new Connection(rpcEndpoint, 'confirmed');
+      const lamports = await connection.getBalance(userPubkey);
+      setSolBalance(lamports / 1e9);
+
+      // SPL token balance
       const tokenPubkey = new PublicKey(selectedTokenForDetails);
-
-      const wsolBal = await dexClient.getTokenBalance(solPubkey, userPubkey);
-      setSolBalance(Number(wsolBal) / 1e9);
-
       const tokBal = await dexClient.getTokenBalance(tokenPubkey, userPubkey);
       setTokenBalance(Number(tokBal) / Math.pow(10, tokenDecimals));
     } catch (e) {
@@ -260,7 +263,7 @@ const TokenInfo: React.FC = () => {
     } finally {
       setLoadingBalance(false);
     }
-  }, [wallet, dexClient, selectedTokenForDetails, tokenDecimals]);
+  }, [wallet, dexClient, selectedTokenForDetails, tokenDecimals, rpcEndpoint]);
 
   useEffect(() => { loadBalances(); }, [loadBalances]);
 
@@ -294,18 +297,26 @@ const TokenInfo: React.FC = () => {
     setIsSwapping(true);
     try {
       if (!isSell) {
+        // Validate native SOL balance before wrapping
+        const connection = new Connection(rpcEndpoint, 'confirmed');
+        const native = await connection.getBalance(userPubkey);
+        if (native < amountInRaw) {
+          setSwapStatus(
+            `Insufficient SOL balance. Have: ${(native / 1e9).toFixed(6)}, Need: ${(amountInRaw / 1e9).toFixed(6)}`
+          );
+          return;
+        }
         setSwapStatus('Wrapping SOL to wSOL...');
         await dexClient.wrapSol(amountInRaw);
-      }
-
-      const balanceIn = await dexClient.getTokenBalance(tokenIn, userPubkey);
-      if (balanceIn < amountInRaw) {
-        const d = isSell ? tokenDecimals : 9;
-        setSwapStatus(
-          `Insufficient ${isSell ? selectedToken.symbol : 'SOL'} balance. ` +
-          `Have: ${(balanceIn / Math.pow(10, d)).toFixed(6)}, Need: ${(amountInRaw / Math.pow(10, d)).toFixed(6)}`
-        );
-        return;
+      } else {
+        const balanceIn = await dexClient.getTokenBalance(tokenIn, userPubkey);
+        if (balanceIn < amountInRaw) {
+          setSwapStatus(
+            `Insufficient ${selectedToken.symbol} balance. ` +
+            `Have: ${(balanceIn / Math.pow(10, tokenDecimals)).toFixed(6)}, Need: ${(amountInRaw / Math.pow(10, tokenDecimals)).toFixed(6)}`
+          );
+          return;
+        }
       }
 
       const validation = await dexClient.validateSwapPossibility(
@@ -335,14 +346,18 @@ const TokenInfo: React.FC = () => {
 
   const handleTokenSelect = (mint: string) => {
     setSelectedTokenForDetails(mint);
+    if (window.innerWidth <= 1024) {
+      setTimeout(() => {
+        document.querySelector('.mobile-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 50);
+    }
   };
 
-  // FIXED: decimal format — never scientific notation
   const formatPrice = (p: number): string => {
     if (p <= 0) return '—';
-    if (p < 0.01) return `$${p.toFixed(8)}`;     // $0.00005821
-    if (p < 1) return `$${p.toFixed(4)}`;        // $0.5821
-    if (p < 1000) return `$${p.toFixed(2)}`;     // $58.21
+    if (p < 0.01) return `$${p.toFixed(8)}`;
+    if (p < 1) return `$${p.toFixed(4)}`;
+    if (p < 1000) return `$${p.toFixed(2)}`;
     return `$${p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   };
 
@@ -383,7 +398,6 @@ const TokenInfo: React.FC = () => {
       ? '—'
       : formatChange(selectedPrice.change24h);
 
-  // Marquee items
   const marqueeItems = ranked.map(({ token, price, change24h, source }) => (
     <span key={token.mint} className="marquee-item">
       <span className="marquee-symbol">{token.symbol}</span>
@@ -393,6 +407,164 @@ const TokenInfo: React.FC = () => {
       </span>
     </span>
   ));
+
+  const renderSwapPanel = () => (
+    <div className="swap-panel">
+      <div className="panel-header">SWAP</div>
+      <div className="swap-body">
+        <div className="swap-direction-tabs">
+          <button
+            className={`swap-tab ${swapDirection === 'buy' ? 'active' : ''}`}
+            onClick={() => { setSwapDirection('buy'); setSwapStatus(''); setSwapAmount(''); }}
+          >
+            BUY
+          </button>
+          <button
+            className={`swap-tab ${swapDirection === 'sell' ? 'active' : ''}`}
+            onClick={() => { setSwapDirection('sell'); setSwapStatus(''); setSwapAmount(''); }}
+          >
+            SELL
+          </button>
+        </div>
+
+        <div className="amount-label-row">
+          <span className="amount-label">
+            {swapDirection === 'buy' ? 'SOL AMOUNT' : `${tokenSymbol || 'TOKEN'} AMOUNT`}
+          </span>
+        </div>
+
+        <div className="amount-input-line">
+          <input
+            type="number"
+            className="amount-input-flat"
+            placeholder={swapDirection === 'buy' ? 'Enter SOL amount' : `Enter ${tokenSymbol} amount`}
+            value={swapAmount}
+            onChange={(e) => setSwapAmount(e.target.value)}
+            min="0"
+            step="any"
+          />
+          <span className="input-currency-inline">
+            {swapDirection === 'buy' ? 'SOL' : tokenSymbol}
+          </span>
+        </div>
+
+        {wallet && (
+          <div className="balance-under-input">
+            <span className="balance-text">
+              {loadingBalance
+                ? 'Balance: loading...'
+                : `Balance: ${
+                    swapDirection === 'buy'
+                      ? (solBalance ?? 0).toFixed(2)
+                      : (tokenBalance ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })
+                  } ${swapDirection === 'buy' ? 'SOL' : tokenSymbol}`}
+            </span>
+            <button
+              type="button"
+              className="max-btn"
+              onClick={() => {
+                if (maxAmount > 0) {
+                  const val = swapDirection === 'buy' ? Math.max(0, maxAmount - 0.01) : maxAmount;
+                  setSwapAmount(val.toString());
+                }
+              }}
+              disabled={maxAmount <= 0}
+            >
+              MAX
+            </button>
+          </div>
+        )}
+
+        <button
+          className="swap-btn"
+          onClick={handleSwap}
+          disabled={!selectedToken || !wallet || isSwapping}
+        >
+          {isSwapping
+            ? 'PROCESSING...'
+            : swapDirection === 'buy'
+              ? `BUY ${tokenSymbol}`
+              : `SELL ${tokenSymbol}`}
+        </button>
+        {swapStatus && <div className="swap-status">{swapStatus}</div>}
+        {!solPool && selectedToken && (
+          <div className="swap-warning">No SOL pool — create a pool for this token first</div>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderBondingPanel = () => (
+    <div className="bonding-panel">
+      <div className="panel-header">BONDING CURVE</div>
+      <div className="bonding-body">
+        <div className="bonding-stats">
+          <div className="bonding-stat">
+            <span className="bonding-stat-label">MIN</span>
+            <span className="bonding-stat-value">{BONDING_CURVE_MIN_SOL} SOL</span>
+          </div>
+          <div className="bonding-stat">
+            <span className="bonding-stat-label">CURRENT</span>
+            <span className="bonding-stat-value">{currentSolReserve.toFixed(2)} SOL</span>
+          </div>
+          <div className="bonding-stat">
+            <span className="bonding-stat-label">MAX</span>
+            <span className="bonding-stat-value">{BONDING_CURVE_MAX_SOL} SOL</span>
+          </div>
+        </div>
+
+        <div className="bonding-bar-track">
+          <div
+            className="bonding-bar-fill"
+            style={{ width: `${curveProgress}%` }}
+          />
+        </div>
+
+        <div className="bonding-progress-row">
+          <span className="bonding-progress-text">
+            {curveProgress.toFixed(1)}% COMPLETED
+          </span>
+          <span className="bonding-remaining-text">
+            {(BONDING_CURVE_MAX_SOL - currentSolReserve > 0
+              ? BONDING_CURVE_MAX_SOL - currentSolReserve
+              : 0
+            ).toFixed(2)}{' '}
+            SOL TO GRADUATE
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderOrderbookPanel = () => (
+    <div className="orderbook-panel">
+      <div className="panel-header">ORDER BOOK</div>
+      <div className="orderbook-body">
+        <div className="orderbook-section">
+          <div className="orderbook-section-title">RECENT TRADES</div>
+          {loadingTrades ? (
+            <div className="orderbook-empty">Loading…</div>
+          ) : trades.length === 0 ? (
+            <div className="orderbook-empty">No trades yet</div>
+          ) : (
+            <div className="trades-list">
+              {trades.map((t) => (
+                <div key={t.signature} className="trade-row">
+                  <span className={`trade-status ${t.status}`}>{t.status === 'success' ? '✓' : '✗'}</span>
+                  <span className="trade-sig">
+                    {t.signature.slice(0, 10)}...{t.signature.slice(-6)}
+                  </span>
+                  <span className="trade-time">
+                    {new Date(t.timestamp).toLocaleTimeString()}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div className="token-info-page">
@@ -449,11 +621,90 @@ const TokenInfo: React.FC = () => {
             ))
           )}
         </div>
+
+        {/* MOBILE DETAIL CARD */}
+        {selectedToken && (
+          <div className="mobile-detail">
+            <div className="mobile-detail-head">
+              {selectedToken.logo ? (
+                <img src={selectedToken.logo} alt={selectedToken.symbol} className="mobile-detail-logo" />
+              ) : (
+                <div className="mobile-detail-logo-placeholder">
+                  {selectedToken.symbol?.substring(0, 2)}
+                </div>
+              )}
+              <div className="mobile-detail-title">
+                <div className="mobile-detail-name">{selectedToken.name}</div>
+                <div className="mobile-detail-symbol">{selectedToken.symbol} / USDT</div>
+              </div>
+              <div className="mobile-detail-price">
+                <div className="mobile-detail-price-val">{formatPrice(selectedPrice.price)}</div>
+                <div className="mobile-detail-price-chg">{changeDisplay}</div>
+              </div>
+            </div>
+
+            <div className="mobile-tabs">
+              {(['chart', 'swap', 'holder', 'info'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  className={`mobile-tab ${mobileTab === tab ? 'active' : ''}`}
+                  onClick={() => setMobileTab(tab)}
+                >
+                  {tab.toUpperCase()}
+                </button>
+              ))}
+            </div>
+
+            {mobileTab === 'chart' && (
+              <div className="mobile-tab-panel">
+                <iframe
+                  src={`https://birdeye.so/token/${selectedTokenForDetails}?chain=solana`}
+                  className="chart-iframe"
+                  title="Token Chart"
+                  allow="clipboard-write"
+                />
+              </div>
+            )}
+
+            {mobileTab === 'swap' && (
+              <div className="mobile-tab-panel">
+                {renderSwapPanel()}
+                {renderBondingPanel()}
+              </div>
+            )}
+
+            {mobileTab === 'holder' && (
+              <div className="mobile-tab-panel">
+                {renderOrderbookPanel()}
+              </div>
+            )}
+
+            {mobileTab === 'info' && (
+              <div className="mobile-tab-panel">
+                <div className="mobile-info-grid">
+                  <div><span>PRICE</span><span>{formatPrice(selectedPrice.price)}</span></div>
+                  <div><span>24h CHANGE</span><span>{changeDisplay}</span></div>
+                  <div><span>24h HIGH</span><span>{formatPrice(high24h)}</span></div>
+                  <div><span>24h LOW</span><span>{formatPrice(low24h)}</span></div>
+                  <div><span>24h VOL(USDT)</span><span>{formatLarge(volUSDT)}</span></div>
+                  <div><span>24h VOL({tokenSymbol || 'TOKEN'})</span><span>{formatLarge(volToken)}</span></div>
+                  <div><span>NETWORK</span><span>SOLANA</span></div>
+                  <div>
+                    <span>MINT</span>
+                    <span className="mobile-mint-row" onClick={handleCopyAddress}>
+                      {shortAddress(selectedToken.mint)}
+                      {copiedAddress ? ' ✓' : ''}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* DESKTOP */}
       <div className="desktop-layout">
-        {/* TOP TOKEN MARQUEE */}
         <div className="desktop-marquee">
           <div className="desktop-marquee-track">
             {marqueeItems}
@@ -461,11 +712,8 @@ const TokenInfo: React.FC = () => {
           </div>
         </div>
 
-        {/* DESKTOP HEADER — single line with selective separators */}
         <div className="token-info-header">
           <div className="header-single-line">
-
-            {/* Logo — NO separator after this */}
             {selectedToken?.logo ? (
               <img src={selectedToken.logo} alt={selectedToken.symbol} className="header-logo" />
             ) : (
@@ -474,12 +722,10 @@ const TokenInfo: React.FC = () => {
               </div>
             )}
 
-            {/* Symbol — directly after logo */}
             <span className="hdr-pair">{tradingPair}</span>
 
             <span className="hdr-sep" />
 
-            {/* Price (top) + change (bottom) */}
             <div className="hdr-block">
               <div className="hdr-line-top">{formatPrice(selectedPrice.price)}</div>
               <div className="hdr-line-bottom">{changeDisplay}</div>
@@ -487,34 +733,28 @@ const TokenInfo: React.FC = () => {
 
             <span className="hdr-sep" />
 
-            {/* 24h HIGH */}
             <div className="hdr-block">
               <div className="hdr-line-top">24h HIGH</div>
               <div className="hdr-line-bottom">{formatPrice(high24h)}</div>
             </div>
 
-            {/* 24h LOW — no separator between HIGH and LOW */}
             <div className="hdr-block">
               <div className="hdr-line-top">24h LOW</div>
               <div className="hdr-line-bottom">{formatPrice(low24h)}</div>
             </div>
 
-            {/* 24h VOL(USDT) */}
             <div className="hdr-block">
               <div className="hdr-line-top">24h VOL(USDT)</div>
               <div className="hdr-line-bottom">{formatLarge(volUSDT)}</div>
             </div>
 
-            {/* 24h VOL(TOKEN) — no separator between the vol blocks */}
             <div className="hdr-block">
               <div className="hdr-line-top">24h VOL({tokenSymbol || 'TOKEN'})</div>
               <div className="hdr-line-bottom">{formatLarge(volToken)}</div>
             </div>
 
-            {/* Push Networks + Tags to the right */}
             <div className="hdr-spacer" />
 
-            {/* Networks */}
             <div className="hdr-inline-group">
               <span className="hdr-inline-label">NETWORKS</span>
               <span className="hdr-inline-value">SOLANA</span>
@@ -522,7 +762,6 @@ const TokenInfo: React.FC = () => {
 
             <span className="hdr-sep" />
 
-            {/* Token Tags */}
             <div className="hdr-inline-group">
               <span className="hdr-inline-label">TOKEN TAGS</span>
               <span className="hdr-tag">LAYER 1</span>
@@ -606,157 +845,9 @@ const TokenInfo: React.FC = () => {
 
           {/* RIGHT: swap + bonding curve + order book */}
           <div className="col-right">
-            <div className="swap-panel">
-              <div className="panel-header">SWAP</div>
-              <div className="swap-body">
-                <div className="swap-direction-tabs">
-                  <button
-                    className={`swap-tab ${swapDirection === 'buy' ? 'active' : ''}`}
-                    onClick={() => { setSwapDirection('buy'); setSwapStatus(''); setSwapAmount(''); }}
-                  >
-                    BUY
-                  </button>
-                  <button
-                    className={`swap-tab ${swapDirection === 'sell' ? 'active' : ''}`}
-                    onClick={() => { setSwapDirection('sell'); setSwapStatus(''); setSwapAmount(''); }}
-                  >
-                    SELL
-                  </button>
-                </div>
-
-                <div className="amount-label-row">
-                  <span className="amount-label">
-                    {swapDirection === 'buy' ? 'SOL AMOUNT' : `${tokenSymbol || 'TOKEN'} AMOUNT`}
-                  </span>
-                </div>
-
-                <div className="amount-input-line">
-                  <input
-                    type="number"
-                    className="amount-input-flat"
-                    placeholder={swapDirection === 'buy' ? 'Enter SOL amount' : `Enter ${tokenSymbol} amount`}
-                    value={swapAmount}
-                    onChange={(e) => setSwapAmount(e.target.value)}
-                    min="0"
-                    step="any"
-                  />
-                  <span className="input-currency-inline">
-                    {swapDirection === 'buy' ? 'SOL' : tokenSymbol}
-                  </span>
-                </div>
-
-                {wallet && (
-                  <div className="balance-under-input">
-                    <span className="balance-text">
-                      {loadingBalance
-                        ? 'Balance: loading...'
-                        : `Balance: ${
-                            swapDirection === 'buy'
-                              ? (solBalance ?? 0).toFixed(2)
-                              : (tokenBalance ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })
-                          } ${swapDirection === 'buy' ? 'SOL' : tokenSymbol}`}
-                    </span>
-                    <button
-                      type="button"
-                      className="max-btn"
-                      onClick={() => {
-                        if (maxAmount > 0) {
-                          const val = swapDirection === 'buy' ? Math.max(0, maxAmount - 0.01) : maxAmount;
-                          setSwapAmount(val.toString());
-                        }
-                      }}
-                      disabled={maxAmount <= 0}
-                    >
-                      MAX
-                    </button>
-                  </div>
-                )}
-
-                <button
-                  className="swap-btn"
-                  onClick={handleSwap}
-                  disabled={!selectedToken || !wallet || isSwapping}
-                >
-                  {isSwapping
-                    ? 'PROCESSING...'
-                    : swapDirection === 'buy'
-                      ? `BUY ${tokenSymbol}`
-                      : `SELL ${tokenSymbol}`}
-                </button>
-                {swapStatus && <div className="swap-status">{swapStatus}</div>}
-                {!solPool && selectedToken && (
-                  <div className="swap-warning">No SOL pool — create a pool for this token first</div>
-                )}
-              </div>
-            </div>
-
-            <div className="bonding-panel">
-              <div className="panel-header">BONDING CURVE</div>
-              <div className="bonding-body">
-                <div className="bonding-stats">
-                  <div className="bonding-stat">
-                    <span className="bonding-stat-label">MIN</span>
-                    <span className="bonding-stat-value">{BONDING_CURVE_MIN_SOL} SOL</span>
-                  </div>
-                  <div className="bonding-stat">
-                    <span className="bonding-stat-label">CURRENT</span>
-                    <span className="bonding-stat-value">{currentSolReserve.toFixed(2)} SOL</span>
-                  </div>
-                  <div className="bonding-stat">
-                    <span className="bonding-stat-label">MAX</span>
-                    <span className="bonding-stat-value">{BONDING_CURVE_MAX_SOL} SOL</span>
-                  </div>
-                </div>
-
-                <div className="bonding-bar-track">
-                  <div
-                    className="bonding-bar-fill"
-                    style={{ width: `${curveProgress}%` }}
-                  />
-                </div>
-
-                <div className="bonding-progress-row">
-                  <span className="bonding-progress-text">
-                    {curveProgress.toFixed(1)}% COMPLETED
-                  </span>
-                  <span className="bonding-remaining-text">
-                    {(BONDING_CURVE_MAX_SOL - currentSolReserve > 0
-                      ? BONDING_CURVE_MAX_SOL - currentSolReserve
-                      : 0
-                    ).toFixed(2)}{' '}
-                    SOL TO GRADUATE
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="orderbook-panel">
-              <div className="panel-header">ORDER BOOK</div>
-              <div className="orderbook-body">
-                <div className="orderbook-section">
-                  <div className="orderbook-section-title">RECENT TRADES</div>
-                  {loadingTrades ? (
-                    <div className="orderbook-empty">Loading…</div>
-                  ) : trades.length === 0 ? (
-                    <div className="orderbook-empty">No trades yet</div>
-                  ) : (
-                    <div className="trades-list">
-                      {trades.map((t) => (
-                        <div key={t.signature} className="trade-row">
-                          <span className={`trade-status ${t.status}`}>{t.status === 'success' ? '✓' : '✗'}</span>
-                          <span className="trade-sig">
-                            {t.signature.slice(0, 10)}...{t.signature.slice(-6)}
-                          </span>
-                          <span className="trade-time">
-                            {new Date(t.timestamp).toLocaleTimeString()}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
+            {renderSwapPanel()}
+            {renderBondingPanel()}
+            {renderOrderbookPanel()}
           </div>
         </div>
       </div>
@@ -833,7 +924,6 @@ const TokenInfo: React.FC = () => {
           font-size: 12px;
         }
 
-        /* Separator line */
         .hdr-sep {
           display: inline-block;
           width: 1px;
@@ -843,13 +933,8 @@ const TokenInfo: React.FC = () => {
           opacity: 0.6;
         }
 
-        /* Spacer pushes Networks/Tags to the right */
-        .hdr-spacer {
-          flex: 1;
-          min-width: 12px;
-        }
+        .hdr-spacer { flex: 1; min-width: 12px; }
 
-        /* Pair symbol */
         .hdr-pair {
           font-size: 12px;
           font-weight: 800;
@@ -858,7 +943,6 @@ const TokenInfo: React.FC = () => {
           flex-shrink: 0;
         }
 
-        /* Two-line block */
         .hdr-block {
           display: flex;
           flex-direction: column;
@@ -881,7 +965,6 @@ const TokenInfo: React.FC = () => {
           font-variant-numeric: tabular-nums;
         }
 
-        /* Networks / Token Tags — uppercase inline */
         .hdr-inline-group {
           display: flex;
           align-items: center;
@@ -1074,7 +1157,7 @@ const TokenInfo: React.FC = () => {
             display: flex;
             flex-direction: column;
             gap: 8px;
-            max-height: 60vh;
+            max-height: 45vh;
             overflow-y: auto;
             padding: 0 4px;
           }
@@ -1102,6 +1185,104 @@ const TokenInfo: React.FC = () => {
           .mobile-token-right { text-align: right; flex-shrink: 0; }
           .mobile-token-price { font-size: 12px; font-weight: 600; color: #e6edf5; font-variant-numeric: tabular-nums; }
           .mobile-token-change { font-size: 10px; font-weight: 600; color: #e6edf5; font-variant-numeric: tabular-nums; }
+
+          /* MOBILE DETAIL CARD */
+          .mobile-detail {
+            width: 100%;
+            background: rgba(12, 17, 26, 0.95);
+            border: 1px solid #232a36;
+            border-radius: 12px;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+          }
+          .mobile-detail-head {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #232a36;
+          }
+          .mobile-detail-logo, .mobile-detail-logo-placeholder {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            object-fit: cover;
+            flex-shrink: 0;
+          }
+          .mobile-detail-logo-placeholder {
+            background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: 700;
+            font-size: 13px;
+          }
+          .mobile-detail-title { flex: 1; min-width: 0; }
+          .mobile-detail-name { font-size: 14px; font-weight: 700; color: #e6edf5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+          .mobile-detail-symbol { font-size: 11px; color: #8e9bae; }
+          .mobile-detail-price { text-align: right; flex-shrink: 0; }
+          .mobile-detail-price-val { font-size: 14px; font-weight: 700; color: #e6edf5; font-variant-numeric: tabular-nums; }
+          .mobile-detail-price-chg { font-size: 11px; font-weight: 600; color: #6fcf97; font-variant-numeric: tabular-nums; }
+
+          .mobile-tabs { display: flex; gap: 6px; }
+          .mobile-tab {
+            flex: 1;
+            padding: 9px 4px;
+            background: #0a0e15;
+            border: 1px solid #232a36;
+            border-radius: 8px;
+            color: #8e9bae;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            cursor: pointer;
+          }
+          .mobile-tab.active {
+            background: rgba(108, 155, 210, 0.2);
+            border-color: #6c9bd2;
+            color: #6c9bd2;
+          }
+          .mobile-tab-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            min-height: 320px;
+          }
+          .mobile-tab-panel .chart-iframe { min-height: 360px; border-radius: 8px; }
+          .mobile-tab-panel .swap-panel,
+          .mobile-tab-panel .bonding-panel,
+          .mobile-tab-panel .orderbook-panel {
+            background: #0a0e15;
+            border-color: #1e2a3a;
+          }
+
+          .mobile-info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+          .mobile-info-grid > div {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            background: #0a0e15;
+            border: 1px solid #1e2a3a;
+            border-radius: 8px;
+            padding: 10px;
+          }
+          .mobile-info-grid span:first-child {
+            font-size: 9px;
+            font-weight: 700;
+            color: #8e9bae;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+          }
+          .mobile-info-grid span:last-child {
+            font-size: 12px;
+            font-weight: 700;
+            color: #e6edf5;
+            font-variant-numeric: tabular-nums;
+          }
+          .mobile-mint-row { cursor: pointer; color: #6c9bd2 !important; }
         }
       `}</style>
     </div>
