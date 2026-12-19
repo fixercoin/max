@@ -41,8 +41,8 @@ const DeployTokenPage: React.FC = () => {
   const [tokenBanner, setTokenBanner] = useState<string | null>(null);
   const [tokenBannerFile, setTokenBannerFile] = useState<File | null>(null);
 
-  const [initialTokenLiquidity, setInitialTokenLiquidity] = useState('');
-  const [initialSolLiquidity, setInitialSolLiquidity] = useState('');
+  const initialTokenLiquidity = tokenSupply === '' ? '' : String(tokenSupply);
+  const initialSolLiquidity = tokenSupply === '' ? '' : '1';
 
   const [status, setStatus] = useState('READY SOLANA DEVNET');
   const [lastDeployment, setLastDeployment] = useState<DeploymentResult | null>(null);
@@ -278,7 +278,6 @@ const DeployTokenPage: React.FC = () => {
       setTokenLogo(null); setTokenLogoFile(null);
       setTokenBanner(null); setTokenBannerFile(null);
       setTokenDescription(''); setSelectedPreset('custom');
-      setInitialTokenLiquidity(''); setInitialSolLiquidity('');
     } catch (e: any) {
       setStatus(`DEPLOYMENT ERROR: ${e?.message || e}`);
       console.error('DEPLOYMENT ERROR:', e);
@@ -493,7 +492,7 @@ const DeployTokenPage: React.FC = () => {
                       type="number"
                       className="form-input"
                       value={initialTokenLiquidity}
-                      onChange={(e) => setInitialTokenLiquidity(e.target.value)}
+                      readOnly
                       min="1"
                     />
                   </div>
@@ -503,7 +502,7 @@ const DeployTokenPage: React.FC = () => {
                       type="number"
                       className="form-input"
                       value={initialSolLiquidity}
-                      onChange={(e) => setInitialSolLiquidity(e.target.value)}
+                      readOnly
                       min="0.01"
                       step="0.1"
                     />
