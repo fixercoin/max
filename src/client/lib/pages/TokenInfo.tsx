@@ -1163,8 +1163,6 @@ const TokenInfo: React.FC = () => {
             display: flex;
             flex-direction: column;
             gap: 8px;
-            max-height: 45vh;
-            overflow-y: auto;
             padding: 0 4px;
           }
           .mobile-list-empty { text-align: center; padding: 40px 16px; color: #5a6e8a; font-size: 13px; letter-spacing: 1px; }

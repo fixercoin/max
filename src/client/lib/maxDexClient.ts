@@ -27,6 +27,7 @@ const SEED_LP_MINT = Buffer.from("lp_mint");
 const SEED_TOKEN_INFO = Buffer.from("token_info");
 const SEED_TREASURY = Buffer.from("treasury");
 const SEED_SELL_WINDOW = Buffer.from("sell_window");
+const SEED_SELL_LEDGER = Buffer.from("sell_ledger");
 const SEED_EXTRA_ACCOUNT_METAS = Buffer.from("extra-account-metas");
 
 const ATTACH_METADATA_ENDPOINT = '/api/attach-metadata';
@@ -62,6 +63,10 @@ export function getExtraAccountMetasAddress(mint: PublicKey): PublicKey {
 
 export function getSellWindowAddress(mint: PublicKey, owner: PublicKey): PublicKey {
   return PublicKey.findProgramAddressSync([SEED_SELL_WINDOW, mint.toBuffer(), owner.toBuffer()], DEX_PROGRAM_ID)[0];
+}
+
+export function getSellLedgerAddress(mint: PublicKey, owner: PublicKey): PublicKey {
+  return PublicKey.findProgramAddressSync([SEED_SELL_LEDGER, mint.toBuffer(), owner.toBuffer()], DEX_PROGRAM_ID)[0];
 }
 
 export class MaxDexClient {
@@ -376,6 +381,7 @@ export class MaxDexClient {
     const lpMint: PublicKey = poolAccount.lpMint;
     const tokenProgramA = await this.getTokenProgramId(mintA);
     const tokenProgramB = await this.getTokenProgramId(mintB);
+    const tokenMint = mintA.equals(NATIVE_MINT) ? mintB : mintA;
 
     return {
       tokenProgramA,
@@ -391,6 +397,8 @@ export class MaxDexClient {
       userTokenA: getAssociatedTokenAddressSync(mintA, user, false, tokenProgramA, ASSOCIATED_TOKEN_PROGRAM_ID),
       userTokenB: getAssociatedTokenAddressSync(mintB, user, false, tokenProgramB, ASSOCIATED_TOKEN_PROGRAM_ID),
       userLp: getAssociatedTokenAddressSync(lpMint, user, false, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID),
+      tokenMint,
+      sellLedger: getSellLedgerAddress(tokenMint, user),
       associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
       systemProgram: SystemProgram.programId,
     };
