@@ -454,7 +454,6 @@ pub mod max_dex {
             let now = Clock::get()?.unix_timestamp;
             apply_sell(
                 &mut ctx.accounts.sell_ledger,
-                ctx.accounts.user.key(),
                 balance,
                 amount_in,
                 now,
