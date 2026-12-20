@@ -139,6 +139,7 @@ const DeployTokenPage: React.FC = () => {
     if (!tokenSymbol.trim()) { alert('ENTER TOKEN SYMBOL'); return; }
     if (!tokenDecimals && tokenDecimals !== 0) { alert('ENTER DECIMALS'); return; }
     if (!tokenSupply) { alert('ENTER TOKEN SUPPLY'); return; }
+    if (!tokenLogoFile) { alert('UPLOAD TOKEN LOGO'); return; }
 
     const initTokenAmt = parseFloat(initialTokenLiquidity);
     const initSolAmt = parseFloat(initialSolLiquidity);
