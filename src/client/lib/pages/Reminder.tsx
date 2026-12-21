@@ -24,8 +24,8 @@ const Reminder: React.FC = () => {
     try {
       const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
       const response = await fetch(`/api/token-posts${query}`);
-      if (!response.ok) throw new Error('Could not load community posts');
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `Could not load community posts (${response.status})`);
       setPosts((current) => append ? [...current, ...(data.posts || [])] : data.posts || []);
       setNextCursor(data.cursor || null);
       setStatus('');
@@ -57,8 +57,8 @@ const Reminder: React.FC = () => {
           tokenSymbol: token?.symbol || null,
         }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Could not publish post');
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `Could not publish post (${response.status})`);
       setPosts((current) => [data.post, ...current]);
       setMessage('');
       setTokenMint('');
@@ -134,7 +134,7 @@ const Reminder: React.FC = () => {
       </form>
 
       <style>{`
-        .reminder-page { min-height: 100%; height: 100%; display: flex; flex-direction: column; gap: 20px; padding: 28px clamp(16px, 4vw, 56px); background: linear-gradient(135deg, #0f1419 0%, #151d28 100%); color: #e6edf5; }
+        .reminder-page { min-height: 100%; height: 100%; display: flex; flex-direction: column; gap: 20px; padding: 28px clamp(16px, 4vw, 56px); background: linear-gradient(135deg, #0f1419 0%, #151d28 100%); color: #e6edf5; text-transform: uppercase; }
         .reminder-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 1100px; width: 100%; margin: 0 auto; }
         .reminder-header h1 { margin: 0; color: #8eb9e8; font-size: clamp(22px, 4vw, 32px); letter-spacing: 1px; }
         .reminder-header p { margin: 8px 0 0; color: #8e9bae; font-size: 14px; }
@@ -148,7 +148,7 @@ const Reminder: React.FC = () => {
         .reminder-post time { color: #708096; font-size: 11px; }
         .reminder-token-name { margin-top: 10px; font-weight: 700; font-size: 14px; }
         .reminder-post p { margin: 10px 0 0; color: #d3dce8; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-        .reminder-post code { display: block; overflow: hidden; margin-top: 10px; color: #73869d; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+        .reminder-post code { display: block; overflow: hidden; margin-top: 10px; color: #73869d; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; text-transform: none; }
         .reminder-composer { position: sticky; bottom: 0; z-index: 2; max-width: 1100px; width: 100%; margin: 0 auto; padding: 16px; background: #101722; border: 1px solid #2a3545; border-radius: 14px; box-shadow: 0 -8px 24px rgba(0, 0, 0, .22); }
         .reminder-composer label { display: block; margin: 0 0 7px; color: #8e9bae; font-size: 11px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; }
         .reminder-composer select, .reminder-composer textarea { box-sizing: border-box; width: 100%; margin-bottom: 12px; padding: 11px 12px; color: #e6edf5; background: #0a0e15; border: 1px solid #2a3545; border-radius: 8px; font: inherit; }
