@@ -603,11 +603,33 @@ const TokenInfo: React.FC = () => {
             <div className="mobile-search-wrap">
               <input type="search" className="mobile-search-input" aria-label="Search tokens" placeholder="Search tokens by name, symbol, or mint..." value={mobileSearch} onChange={(e) => setMobileSearch(e.target.value)} />
             </div>
-            <div className="mobile-search-wrap">
-              <select className="mobile-token-select" aria-label="Select a token" value="" onChange={(e) => handleMobileTokenSelect(e.target.value)}>
-                <option value="" disabled>{deployedTokens.length === 0 ? 'No tokens deployed yet' : mobileFiltered.length === 0 ? 'No tokens match your search' : 'Select a token'}</option>
-                {mobileFiltered.map(({ token }) => <option key={token.mint} value={token.mint}>{token.name} ({token.symbol})</option>)}
-              </select>
+            <div className="mobile-token-list">
+              {mobileFiltered.length === 0 ? (
+                <div className="mobile-list-empty">
+                  {deployedTokens.length === 0 ? 'No tokens deployed yet' : 'No tokens match your search'}
+                </div>
+              ) : (
+                mobileFiltered.map(({ token, price, change24h, source }, idx) => (
+                  <button type="button" key={token.mint} className="mobile-token-row" onClick={() => handleMobileTokenSelect(token.mint)}>
+                    <span className="mobile-token-rank">{idx + 1}</span>
+                    {token.logo ? (
+                      <img src={token.logo} alt="" className="mobile-token-logo" />
+                    ) : (
+                      <span className="mobile-token-logo-placeholder">{token.symbol?.substring(0, 2)}</span>
+                    )}
+                    <span className="mobile-token-text">
+                      <span className="mobile-token-name">{token.name}</span>
+                      <span className="mobile-token-symbol">{token.symbol}</span>
+                    </span>
+                    <span className="mobile-token-right">
+                      <span className="mobile-token-price">{formatPrice(price)}</span>
+                      <span className="mobile-token-change">
+                        {source === 'none' || change24h === 0 ? '—' : formatChange(change24h)}
+                      </span>
+                    </span>
+                  </button>
+                ))
+              )}
             </div>
           </>
         )}
@@ -1028,8 +1050,6 @@ const TokenInfo: React.FC = () => {
 
           .mobile-swap-page { width: 100%; display: flex; flex-direction: column; gap: 12px; }
           .mobile-back { align-self: flex-start; background: transparent; border: 0; color: #8eb9e8; padding: 8px 0; font-size: 13px; cursor: pointer; }
-          .mobile-token-select { width: 100%; padding: 14px 16px; background: #0a0e15; border: 1px solid #232a36; border-radius: 10px; color: #e6edf5; font-size: 14px; }
-          .mobile-token-select:focus { outline: none; border-color: #6c9bd2; }
           .mobile-holders { overflow-y: auto; max-height: 360px; }
           .mobile-panel-title { padding: 10px 0; color: #8e9bae; font-size: 11px; font-weight: 700; letter-spacing: 1px; }
           .mobile-holder-row { display: flex; justify-content: space-between; gap: 10px; padding: 12px 4px; border-bottom: 1px solid #232a36; color: #e6edf5; font-size: 12px; }
@@ -1064,6 +1084,8 @@ const TokenInfo: React.FC = () => {
             border: 1px solid #232a36;
             border-radius: 10px;
             cursor: pointer;
+            text-align: left;
+            font-family: inherit;
             transition: all 0.2s;
           }
           .mobile-token-row:hover { border-color: #6c9bd2; }
@@ -1072,6 +1094,7 @@ const TokenInfo: React.FC = () => {
           .mobile-token-logo, .mobile-token-logo-placeholder { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
           .mobile-token-logo-placeholder { background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%); display: flex; align-items: center; justify-content: center; color: white; font-weight: 700; font-size: 11px; }
           .mobile-token-text { min-width: 0; }
+          .mobile-token-name, .mobile-token-symbol, .mobile-token-price, .mobile-token-change { display: block; }
           .mobile-token-name { font-size: 13px; font-weight: 600; color: #e6edf5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
           .mobile-token-symbol { font-size: 11px; color: #8e9bae; }
           .mobile-token-right { text-align: right; flex-shrink: 0; }
