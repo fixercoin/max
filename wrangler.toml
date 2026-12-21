@@ -1,2 +1,6 @@
 name = "max-dex"
 compatibility_date = "2024-01-01"
+
+[[kv_namespaces]]
+binding = "TOKEN_POSTS"
+id = "9c5cb0483e9746fa9746ebc56e5a0fee"
