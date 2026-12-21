@@ -684,14 +684,14 @@ const Header: React.FC = () => {
     setShowProfileDialog(false);
   };
 
-  // NAV: 3 items — Create Token + Market + Top Coins
-  const navItems: { id: PageType; label: string; icon: 'deploy' | 'tokens' | 'topcoins' }[] = [
+  const navItems: { id: PageType; label: string; icon: 'deploy' | 'tokens' | 'topcoins' | 'reminder' }[] = [
     { id: 'deploy', label: 'Create Token', icon: 'deploy' },
     { id: 'tokens', label: 'Market', icon: 'tokens' },
-    { id: 'topcoins', label: 'Top Coins', icon: 'topcoins' }
+    { id: 'topcoins', label: 'Top Coins', icon: 'topcoins' },
+    { id: 'reminder', label: 'Reminder', icon: 'reminder' }
   ];
 
-  const renderNavIcon = (iconType: 'deploy' | 'tokens' | 'topcoins') => {
+  const renderNavIcon = (iconType: 'deploy' | 'tokens' | 'topcoins' | 'reminder') => {
     switch (iconType) {
       case 'deploy':
         return (
@@ -713,6 +713,13 @@ const Header: React.FC = () => {
         return (
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+          </svg>
+        );
+      case 'reminder':
+        return (
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+            <path d="M10 21h4" />
           </svg>
         );
       default:
@@ -761,6 +768,12 @@ const Header: React.FC = () => {
             onClick={() => setCurrentPage('topcoins')}
           >
             Top Coins
+          </button>
+          <button
+            className={`nav-btn ${currentPage === 'reminder' ? 'active' : ''}`}
+            onClick={() => setCurrentPage('reminder')}
+          >
+            Reminder
           </button>
         </nav>
 
