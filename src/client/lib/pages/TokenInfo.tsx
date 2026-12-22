@@ -1163,9 +1163,29 @@ const TokenInfo: React.FC = () => {
             display: flex;
             flex-direction: column;
             gap: 10px;
+            width: 100%;
             min-height: 320px;
           }
-          .mobile-tab-panel .chart-iframe { min-height: 360px; border-radius: 8px; }
+          .mobile-tab-panel .chart-iframe {
+            display: block;
+            width: 100%;
+            height: 65vh;
+            min-height: 400px;
+            max-height: 720px;
+            flex: 0 0 auto;
+            border-radius: 8px;
+          }
+          .mobile-chart-unavailable {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 240px;
+            padding: 24px;
+            border: 1px solid #232a36;
+            border-radius: 8px;
+            color: #8e9bae;
+            text-align: center;
+          }
           .mobile-tab-panel .swap-panel,
           .mobile-tab-panel .bonding-panel,
           .mobile-tab-panel .orderbook-panel {
