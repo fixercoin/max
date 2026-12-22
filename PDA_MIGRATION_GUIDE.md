@@ -189,7 +189,7 @@ localStorage.removeItem('MAX_pools');
 ### 3. Update IDL on Chain
 Anchor automatically uploads IDL during deployment. To verify:
 ```bash
-anchor idl fetch 36qH8uWkekoCa8qzFcBCkmZqUr9Y9JzFgtwct7RsJrTk --provider.cluster devnet
+anchor idl fetch 6HhiSs8K89yZDTQ5QcQ8mgb5PmP3HyHj34vTkRaBPuPx --provider.cluster devnet
 ```
 
 ### 4. Test All Functions

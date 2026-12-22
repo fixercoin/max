@@ -6,7 +6,7 @@ This document outlines the complete audit and enhancement of the MAX DEX program
 ## Program Status
 
 ### Verification Status: ✅ VERIFIED & COMPLETE
-- **Program ID:** `36qH8uWkekoCa8qzFcBCkmZqUr9Y9JzFgtwct7RsJrTk`
+- **Program ID:** `6HhiSs8K89yZDTQ5QcQ8mgb5PmP3HyHj34vTkRaBPuPx`
 - **Program Name:** `max`
 - **Network:** Solana Mainnet
 - **Build Status:** ✅ Success
@@ -432,7 +432,7 @@ anchor deploy --program-name max --keypair ~/.config/solana/id.json
 
 ### 10.3 IDL Upload
 ```bash
-anchor idl init --filepath target/idl/max.json --program-id 36qH8uWkekoCa8qzFcBCkmZqUr9Y9JzFgtwct7RsJrTk <keypair>
+anchor idl init --filepath target/idl/max.json --program-id 6HhiSs8K89yZDTQ5QcQ8mgb5PmP3HyHj34vTkRaBPuPx <keypair>
 ```
 
 ### 10.4 Initialize DEX

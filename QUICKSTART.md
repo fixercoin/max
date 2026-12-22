@@ -71,7 +71,7 @@ Before deploying to mainnet:
 
 The app uses:
 - **Solana Devnet** - https://api.devnet.solana.com
-- **Your DEX Program** - `36qH8uWkekoCa8qzFcBCkmZqUr9Y9JzFgtwct7RsJrTk`
+- **Your DEX Program** - `6HhiSs8K89yZDTQ5QcQ8mgb5PmP3HyHj34vTkRaBPuPx`
 - **Token Program** - `TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA`
 
 All configuration is in the first lines of the JavaScript section.

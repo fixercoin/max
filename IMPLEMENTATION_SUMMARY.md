@@ -227,7 +227,7 @@ import { Security } from './components/Security';
 
 ## Verification Checklist
 
-- ✅ Program ID: `36qH8uWkekoCa8qzFcBCkmZqUr9Y9JzFgtwct7RsJrTk`
+- ✅ Program ID: `6HhiSs8K89yZDTQ5QcQ8mgb5PmP3HyHj34vTkRaBPuPx`
 - ✅ Module Name: `max`
 - ✅ All 10 instructions implemented
 - ✅ 5 account types defined
