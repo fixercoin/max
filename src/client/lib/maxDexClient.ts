@@ -15,7 +15,7 @@ import {
 } from "@solana/spl-token";
 import idl from '../../idl.json';
 
-export const DEX_PROGRAM_ID = new PublicKey("G1A5GRXGzLNnfRB7M3XggYdUoFJqFQ81c1tanwqW5zRU");
+export const DEX_PROGRAM_ID = new PublicKey("6HhiSs8K89yZDTQ5QcQ8mgb5PmP3HyHj34vTkRaBPuPx");
 export const WSOL_MINT = NATIVE_MINT;
 
 const SEED_CONFIG = Buffer.from("config");

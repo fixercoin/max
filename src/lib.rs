@@ -14,7 +14,7 @@ use spl_tlv_account_resolution::{
 };
 use spl_transfer_hook_interface::instruction::ExecuteInstruction;
 
-declare_id!("G1A5GRXGzLNnfRB7M3XggYdUoFJqFQ81c1tanwqW5zRU");
+declare_id!("6HhiSs8K89yZDTQ5QcQ8mgb5PmP3HyHj34vTkRaBPuPx");
 
 const LP_DECIMALS: u8 = 9;
 const MAX_FEE_BPS: u16 = 10_000;
