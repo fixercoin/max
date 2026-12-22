@@ -66,7 +66,11 @@ const TokenSwap: React.FC<Props> = ({ token, rpcEndpoint, price, change, high, l
           ))}
         </div>
         <div className="mobile-tab-panel" role="tabpanel">
-          {tab === 'chart' && <iframe src={`https://birdeye.so/token/${token.mint}?chain=solana`} className="chart-iframe" title="Token Chart" allow="clipboard-write" />}
+          {tab === 'chart' && (token.network === 'mainnet' || token.network === 'mainnet-beta' ? (
+            <iframe src={`https://birdeye.so/token/${token.mint}?chain=solana`} className="chart-iframe" title="Token Chart" allow="clipboard-write" />
+          ) : (
+            <div className="mobile-chart-unavailable">Birdeye charts are unavailable for Solana {token.network || 'devnet'} tokens.</div>
+          ))}
           {tab === 'holder' && (
             <div className="mobile-holders">
               <div className="mobile-panel-title">TOKEN HOLDERS {holdersStatus === 'ready' && `(${holders.length})`}</div>
