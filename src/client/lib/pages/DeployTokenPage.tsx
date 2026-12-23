@@ -484,36 +484,6 @@ const DeployTokenPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="liquidity-section">
-                <label className="form-label">INITIAL LIQUIDITY (POOL AUTO-CREATED)</label>
-                <div className="token-details-grid">
-                  <div className="form-group">
-                    <label className="form-label">INITIAL {tokenSymbol || 'TOKEN'} AMOUNT</label>
-                    <input
-                      type="number"
-                      className="form-input"
-                      value={initialTokenLiquidity}
-                      readOnly
-                      min="1"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">INITIAL SOL AMOUNT</label>
-                    <input
-                      type="number"
-                      className="form-input"
-                      value={initialSolLiquidity}
-                      readOnly
-                      min="0.01"
-                      step="0.1"
-                    />
-                  </div>
-                </div>
-                <div className="liquidity-hint">
-                  Pool will be created automatically with {tokenSymbol || 'TOKEN'}/SOL pair at {DEFAULT_POOL_FEE_BPS / 100}% fee.
-                </div>
-              </div>
-
               <div className="action-buttons-section">
                 <button className="action-btn deploy-btn" onClick={handleDeployToken} disabled={isDeploying}>
                   {isDeploying ? 'DEPLOYING...' : 'DEPLOY TOKEN + CREATE POOL'}
