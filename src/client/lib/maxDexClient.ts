@@ -44,16 +44,15 @@ const SEED_EXTRA_ACCOUNT_METAS = Buffer.from("extra-account-metas");
 
 const ATTACH_METADATA_ENDPOINT = "/api/attach-metadata";
 
-/** Solana packet size limit — a serialized legacy tx must fit in this. */
 const MAX_TX_BYTES = 1232;
-/** Placeholder blockhash used only for size measurement. */
 const DUMMY_BLOCKHASH = "11111111111111111111111111111111";
-/** Safety margin reserved for signature + blockhash overhead. */
 const SIZE_MARGIN = 64;
 
-/** Timeouts so the UI never spins forever on a hung RPC or wallet. */
 const RPC_BLOCKHASH_TIMEOUT_MS = 15000;
 const WALLET_SIGN_TIMEOUT_MS = 60000;
+
+/** Leaves room for tx fees + ATA rent (~0.01 SOL). */
+export const SOL_LIQUIDITY_BUFFER_LAMPORTS = 10_000_000;
 
 export type TokenStandard = "spl" | "spl2022";
 
@@ -75,13 +74,9 @@ export interface CreatePoolOptions {
 
 export interface DeployTokenResult {
   mint: PublicKey;
-  /** Last signature (convenience). */
   signature: string;
-  /** Every signature sent, in order: [mintTx, metadataTx, ...splits]. */
   signatures: string[];
-  /** Signature of the mint tx (tx 1). */
   mintSignature: string;
-  /** Signature of the metadata+revoke tx (tx 2). */
   metadataSignature: string;
 }
 
@@ -122,12 +117,6 @@ export function getSellLedgerAddress(mint: PublicKey, owner: PublicKey): PublicK
   return PublicKey.findProgramAddressSync([SEED_SELL_LEDGER, mint.toBuffer(), owner.toBuffer()], DEX_PROGRAM_ID)[0];
 }
 
-/**
- * Measures a Transaction's serialized size without requiring a real blockhash.
- * Sets a placeholder blockhash/feePayer internally (restored afterwards) so
- * serialize() never throws "recentBlockhash required". Any other serialize
- * error is re-thrown so it isn't masked as a bogus MAX_SAFE_INTEGER size.
- */
 function txByteLength(tx: Transaction): number {
   const hadBlockhash = tx.recentBlockhash;
   const hadFeePayer = tx.feePayer;
@@ -209,6 +198,12 @@ export class MaxDexClient {
     return this.connection;
   }
 
+  /** Current native SOL balance in lamports. */
+  async getSolBalance(owner?: PublicKey): Promise<number> {
+    const pk = owner ?? this.provider.wallet.publicKey;
+    return this.connection.getBalance(pk, "confirmed");
+  }
+
   private async getTokenProgramId(mint: PublicKey): Promise<PublicKey> {
     const info = await this.connection.getAccountInfo(mint);
     if (!info) throw new Error("Token mint does not exist");
@@ -271,6 +266,14 @@ export class MaxDexClient {
     }
   }
 
+  private async simulateTransaction(tx: Transaction): Promise<void> {
+    const sim = await this.connection.simulateTransaction(tx);
+    if (sim.value.err) {
+      const logs = sim.value.logs?.join("\n") ?? "";
+      throw new Error(`${JSON.stringify(sim.value.err)}\n${logs}`);
+    }
+  }
+
   // ---- shared: sign + send with confirmed blockhash + retry ----
 
   private async getTransactionErrorMessage(error: any): Promise<string> {
@@ -293,14 +296,12 @@ export class MaxDexClient {
     const authority = this.provider.wallet.publicKey;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      // 1. Get blockhash with timeout — this is where the UI was hanging.
       const { blockhash, lastValidBlockHeight } =
         await this.getLatestBlockhashWithTimeout("confirmed");
 
       tx.recentBlockhash = blockhash;
       tx.feePayer = authority;
 
-      // 2. Size check AFTER blockhash + feePayer are set.
       const serialized = tx.serialize({
         requireAllSignatures: false,
         verifySignatures: false,
@@ -312,12 +313,12 @@ export class MaxDexClient {
         );
       }
 
-      // 3. Partial-sign with extra signers (mint keypair for tx 1).
-      for (const s of extraSigners) {
-        tx.partialSign(s);
-      }
+      // Pre-flight simulation — catches insufficient lamports and bad
+      // instructions before the wallet is ever prompted.
+      await this.simulateTransaction(tx);
 
-      // 4. Wallet sign with timeout.
+      for (const s of extraSigners) tx.partialSign(s);
+
       let signed: Transaction;
       try {
         signed = await this.signTransactionWithTimeout(tx);
@@ -348,25 +349,15 @@ export class MaxDexClient {
           msg.includes("BlockhashNotFound") ||
           msg.includes("block height exceeded");
 
-        if (isBlockhashError && signature) {
-          const status = (await this.connection.getSignatureStatuses([signature])).value[0];
-          if (status?.err) {
-            throw new Error(`Transaction failed: ${JSON.stringify(status.err)}`);
-          }
-          if (
-            status?.confirmationStatus === "confirmed" ||
-            status?.confirmationStatus === "finalized"
-          ) {
-            this.lastTx = signature;
-            return signature;
-          }
-        }
         if (isBlockhashError && attempt < maxAttempts - 1) {
           console.warn(`[send] blockhash expired, retrying (${attempt + 1}/${maxAttempts})`);
           continue;
         }
-        if (msg.includes("insufficient funds")) {
-          throw new Error("Insufficient SOL for transaction fees and account creation");
+        if (msg.includes("insufficient funds") || msg.includes("insufficient lamports")) {
+          throw new Error(
+            `Insufficient SOL for this transaction. ` +
+              `Fund the wallet or lower the SOL liquidity. Details: ${msg}`
+          );
         }
         throw new Error(msg);
       }
@@ -374,12 +365,6 @@ export class MaxDexClient {
     throw new Error("Transaction failed: blockhash kept expiring during signing");
   }
 
-  /**
-   * Sends a list of instructions, auto-splitting into multiple transactions
-   * if the group exceeds the packet size. Each chunk's mint-keypair signing
-   * is filtered to only the chunks that actually reference the mint as a
-   * signer. Returns all signatures in order.
-   */
   private async sendInstructions(
     instructions: TransactionInstruction[],
     extraSigners: Keypair[] = [],
@@ -404,7 +389,11 @@ export class MaxDexClient {
 
     const signatures: string[] = [];
     for (let i = 0; i < chunks.length; i++) {
-      onProgress?.(`Signing transaction ${i + 1}/${chunks.length}...`, i, chunks.length);
+      onProgress?.(
+        `Preparing transaction ${i + 1}/${chunks.length} — approve in your wallet...`,
+        i,
+        chunks.length
+      );
       const tx = new Transaction().add(...chunks[i]);
       const signersForChunk = extraSigners.filter((s) =>
         chunks[i].some((ix) =>
@@ -417,10 +406,6 @@ export class MaxDexClient {
     return signatures;
   }
 
-  /**
-   * Sends a single explicitly-grouped transaction (no splitting). Used when
-   * the caller wants a guaranteed one-signature step. Throws if over limit.
-   */
   private async sendSingleTransaction(
     instructions: TransactionInstruction[],
     extraSigners: Keypair[] = []
@@ -431,20 +416,6 @@ export class MaxDexClient {
 
   // ---- deployToken (TWO transactions) ----
 
-  /**
-   * Deploys a token in two distinct signing steps:
-   *
-   *   TX 1 — initializeConfig (if needed) + deployToken(mint, tokenInfo,
-   *          treasury, extraAccountMetas). Signed by wallet + mint keypair.
-   *
-   *   TX 2 — metadata instructions (from backend) + revoke mint authority
-   *          + revoke freeze authority. Signed by wallet only.
-   *
-   * If TX 2's instruction group still exceeds 1232 bytes, it is split
-   * further into TX 2a / TX 2b automatically by sendInstructions.
-   *
-   * Pool creation is NOT done here — call createPoolWithLiquidity() after.
-   */
   async deployToken(
     name: string,
     symbol: string,
@@ -464,7 +435,6 @@ export class MaxDexClient {
 
     onProgress?.({ step: "preparing", message: "Preparing token deployment..." });
 
-    // ---------- TX 1: config + mint ----------
     const configInfo = await this.connection.getAccountInfo(configAddress, "confirmed");
     const configInstruction = configInfo
       ? null
@@ -526,7 +496,6 @@ export class MaxDexClient {
       throw new Error(`Token mint transaction failed: ${e?.message || e}`);
     }
 
-    // ---------- TX 2: metadata + revoke ----------
     const metadataInstructions = await this.fetchMetadataInstructions(
       mintKeypair.publicKey,
       name,
@@ -583,7 +552,6 @@ export class MaxDexClient {
       );
     }
 
-    // ---------- verify ----------
     onProgress?.({
       step: "verifying",
       message: "Verifying authorities were revoked on-chain...",
@@ -660,10 +628,6 @@ export class MaxDexClient {
     }
   }
 
-  /**
-   * Standalone metadata attach + authority revocation. Use this to retry
-   * TX 2 if deployToken failed between mint and metadata/revoke.
-   */
   async attachMetadata(
     mint: PublicKey,
     name: string,
@@ -975,10 +939,10 @@ export class MaxDexClient {
   }
 
   /**
-   * Creates a pool and seeds it with liquidity. The instructions are grouped
-   * as one logical pool-creation step and auto-split if they exceed the
-   * packet limit. Wraps SOL automatically when one side is WSOL, and ensures
-   * the user's ATA for the non-SOL token exists before addLiquidity.
+   * Creates a pool and seeds it with liquidity.
+   * Pre-checks the wallet SOL balance against the requested SOL liquidity
+   * plus a fee/rent buffer BEFORE building any instructions, so the user
+   * never sees a wallet prompt for an impossible transfer.
    */
   async createPoolWithLiquidity(
     tokenA: PublicKey,
@@ -1019,6 +983,25 @@ export class MaxDexClient {
     const tokenProgramB = await this.getTokenProgramId(mintB);
 
     const userPublicKey = this.provider.wallet.publicKey;
+
+    // ---- SOL balance pre-check ----
+    const solAmountLamports = isSolA ? amountA : isSolB ? amountB : 0;
+    if (solAmountLamports > 0) {
+      const balance = await this.getSolBalance(userPublicKey);
+      const required = solAmountLamports + SOL_LIQUIDITY_BUFFER_LAMPORTS;
+      if (balance < required) {
+        const balSol = (balance / 1e9).toFixed(6);
+        const reqSol = (required / 1e9).toFixed(6);
+        const liqSol = (solAmountLamports / 1e9).toFixed(6);
+        const bufSol = (SOL_LIQUIDITY_BUFFER_LAMPORTS / 1e9).toFixed(6);
+        throw new Error(
+          `Insufficient SOL for pool creation. ` +
+            `Wallet: ${balSol} SOL. ` +
+            `Needed: ${liqSol} SOL liquidity + ${bufSol} SOL fees/rent = ${reqSol} SOL. ` +
+            `Lower the SOL liquidity or fund the wallet.`
+        );
+      }
+    }
 
     const instructions: TransactionInstruction[] = [];
 
@@ -1287,7 +1270,6 @@ export class MaxDexClient {
       )
       .instruction();
 
-    // Native SOL input is wrapped in the same transaction.
     const wrapInstructions = tokenIn.equals(NATIVE_MINT)
       ? (await this.buildWrapSolInstructions(amountIn)).instructions
       : [];
