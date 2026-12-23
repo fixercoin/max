@@ -10,6 +10,8 @@ import {
   getAssociatedTokenAddressSync,
   getAccount,
   getMint,
+  AuthorityType,
+  createSetAuthorityInstruction,
   createAssociatedTokenAccountInstruction,
   createSyncNativeInstruction,
 } from "@solana/spl-token";
@@ -272,9 +274,40 @@ export class MaxDexClient {
 
     const tx = new Transaction().add(...instructions);
     await this.signAndSendWithRetry(tx, [mintKeypair]);
-    const mintAccount = await getMint(this.connection, mintKeypair.publicKey, 'confirmed', TOKEN_2022_PROGRAM_ID);
-    if (mintAccount.mintAuthority !== null || mintAccount.freezeAuthority !== null) {
-      throw new Error('Token authorities were not revoked after deployment');
+    let mintAccount = await getMint(this.connection, mintKeypair.publicKey, 'confirmed', TOKEN_2022_PROGRAM_ID);
+    const remainingAuthorities = [mintAccount.mintAuthority, mintAccount.freezeAuthority].filter(Boolean);
+    if (remainingAuthorities.length > 0) {
+      if (remainingAuthorities.some((remainingAuthority) => remainingAuthority !== null && !remainingAuthority.equals(authority))) {
+        throw new Error('A token authority is still active and is not controlled by the connected wallet');
+      }
+
+      const revokeInstructions: TransactionInstruction[] = [];
+      if (mintAccount.mintAuthority) {
+        revokeInstructions.push(createSetAuthorityInstruction(
+          mintKeypair.publicKey,
+          authority,
+          AuthorityType.MintTokens,
+          null,
+          [],
+          TOKEN_2022_PROGRAM_ID
+        ));
+      }
+      if (mintAccount.freezeAuthority) {
+        revokeInstructions.push(createSetAuthorityInstruction(
+          mintKeypair.publicKey,
+          authority,
+          AuthorityType.FreezeAccount,
+          null,
+          [],
+          TOKEN_2022_PROGRAM_ID
+        ));
+      }
+
+      await this.signAndSendWithRetry(new Transaction().add(...revokeInstructions));
+      mintAccount = await getMint(this.connection, mintKeypair.publicKey, 'confirmed', TOKEN_2022_PROGRAM_ID);
+      if (mintAccount.mintAuthority !== null || mintAccount.freezeAuthority !== null) {
+        throw new Error('Token authorities remain active after the revocation transaction');
+      }
     }
     return mintKeypair.publicKey;
   }
