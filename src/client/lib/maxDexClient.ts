@@ -51,6 +51,10 @@ const DUMMY_BLOCKHASH = "11111111111111111111111111111111";
 /** Safety margin reserved for signature + blockhash overhead. */
 const SIZE_MARGIN = 64;
 
+/** Timeouts so the UI never spins forever on a hung RPC or wallet. */
+const RPC_BLOCKHASH_TIMEOUT_MS = 15000;
+const WALLET_SIGN_TIMEOUT_MS = 60000;
+
 export type TokenStandard = "spl" | "spl2022";
 
 export interface DeployTokenProgress {
@@ -170,6 +174,12 @@ export class MaxDexClient {
     const publicKey = new PublicKey(rawKey.toString());
     const signer = wallet.provider?.signTransaction ? wallet.provider : wallet;
 
+    if (typeof signer.signTransaction !== "function") {
+      throw new Error(
+        "Wallet does not expose signTransaction. Connect a supported wallet adapter."
+      );
+    }
+
     const signTransaction = async (tx: any) => {
       const result = await signer.signTransaction(tx);
       if (result && typeof result.serialize === "function") return result;
@@ -207,6 +217,60 @@ export class MaxDexClient {
     throw new Error("Address is not owned by an SPL token program");
   }
 
+  // ---- timeout helpers ----
+
+  private async getLatestBlockhashWithTimeout(
+    commitment: "confirmed" | "finalized" = "confirmed",
+    timeoutMs: number = RPC_BLOCKHASH_TIMEOUT_MS
+  ): Promise<{ blockhash: string; lastValidBlockHeight: number }> {
+    let timer: any;
+    try {
+      return await Promise.race([
+        this.connection.getLatestBlockhash(commitment),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(
+                new Error(
+                  `RPC timeout after ${timeoutMs}ms getting latest blockhash. ` +
+                    `Check your RPC endpoint and API key (${this.connection.rpcEndpoint}).`
+                )
+              ),
+            timeoutMs
+          );
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  private async signTransactionWithTimeout(
+    tx: any,
+    timeoutMs: number = WALLET_SIGN_TIMEOUT_MS
+  ): Promise<any> {
+    let timer: any;
+    try {
+      return await Promise.race([
+        this.provider.wallet.signTransaction(tx),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(
+                new Error(
+                  `Wallet did not respond within ${timeoutMs}ms. ` +
+                    `Check that your wallet is unlocked, connected, and that popups are not blocked.`
+                )
+              ),
+            timeoutMs
+          );
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   // ---- shared: sign + send with confirmed blockhash + retry ----
 
   private async getTransactionErrorMessage(error: any): Promise<string> {
@@ -229,12 +293,14 @@ export class MaxDexClient {
     const authority = this.provider.wallet.publicKey;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      // 1. Get blockhash with timeout — this is where the UI was hanging.
       const { blockhash, lastValidBlockHeight } =
-        await this.connection.getLatestBlockhash("confirmed");
+        await this.getLatestBlockhashWithTimeout("confirmed");
+
       tx.recentBlockhash = blockhash;
       tx.feePayer = authority;
 
-      // Size check AFTER blockhash + feePayer are set, so serialize() works.
+      // 2. Size check AFTER blockhash + feePayer are set.
       const serialized = tx.serialize({
         requireAllSignatures: false,
         verifySignatures: false,
@@ -246,10 +312,20 @@ export class MaxDexClient {
         );
       }
 
-      for (const s of extraSigners) tx.partialSign(s);
-      const signed = await this.provider.wallet.signTransaction(tx);
-      let signature: string | undefined;
+      // 3. Partial-sign with extra signers (mint keypair for tx 1).
+      for (const s of extraSigners) {
+        tx.partialSign(s);
+      }
 
+      // 4. Wallet sign with timeout.
+      let signed: Transaction;
+      try {
+        signed = await this.signTransactionWithTimeout(tx);
+      } catch (e: any) {
+        throw new Error(`Wallet signing failed: ${e?.message || e}`);
+      }
+
+      let signature: string | undefined;
       try {
         signature = await this.connection.sendRawTransaction(signed.serialize(), {
           skipPreflight: false,
@@ -1216,9 +1292,8 @@ export class MaxDexClient {
       ? (await this.buildWrapSolInstructions(amountIn)).instructions
       : [];
 
-    return this.sendInstructions([...wrapInstructions, ix], []).then(
-      (sigs) => sigs[sigs.length - 1] ?? ""
-    );
+    const sigs = await this.sendInstructions([...wrapInstructions, ix], []);
+    return sigs[sigs.length - 1] ?? "";
   }
 
   async withdrawProtocolFees(pool: PublicKey, amountA: number, amountB: number): Promise<string> {
