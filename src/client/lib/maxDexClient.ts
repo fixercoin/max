@@ -37,7 +37,6 @@ const SEED_VAULT_A = Buffer.from("vault_a");
 const SEED_VAULT_B = Buffer.from("vault_b");
 const SEED_LP_MINT = Buffer.from("lp_mint");
 const SEED_TOKEN_INFO = Buffer.from("token_info");
-const SEED_SELL_LEDGER = Buffer.from("sell_ledger");
 
 const ATTACH_METADATA_ENDPOINT = "/api/attach-metadata";
 
@@ -95,10 +94,6 @@ export function getPoolAuthorityAddress(pool: PublicKey): PublicKey {
 
 export function getTokenInfoAddress(mint: PublicKey): PublicKey {
   return PublicKey.findProgramAddressSync([SEED_TOKEN_INFO, mint.toBuffer()], DEX_PROGRAM_ID)[0];
-}
-
-export function getSellLedgerAddress(mint: PublicKey, owner: PublicKey): PublicKey {
-  return PublicKey.findProgramAddressSync([SEED_SELL_LEDGER, mint.toBuffer(), owner.toBuffer()], DEX_PROGRAM_ID)[0];
 }
 
 function txByteLength(tx: Transaction): number {
@@ -424,6 +419,10 @@ export class MaxDexClient {
           } as any)
           .instruction();
 
+    // IDL `deploy_token` accounts: authority, token_program, mint, token_info,
+    // authority_token_account, associated_token_program, system_program.
+    // authority_token_account is auto-derived by Anchor from the PDA seeds
+    // [authority, token_program, mint] under the ATA program.
     const deployInstruction = await this.program.methods
       .deployToken(name, symbol, decimals, new anchor.BN(initialSupply))
       .accounts({
@@ -730,8 +729,10 @@ export class MaxDexClient {
     const lpMint: PublicKey = poolAccount.lpMint;
     const tokenProgramA = await this.getTokenProgramId(mintA);
     const tokenProgramB = await this.getTokenProgramId(mintB);
-    const tokenMint = mintA.equals(NATIVE_MINT) ? mintB : mintA;
 
+    // NOTE: The fetched IDL for add_liquidity / swap / remove_liquidity does
+    // NOT include token_mint or sell_ledger. Return only the accounts the
+    // deployed program actually expects.
     return {
       tokenProgramA,
       tokenProgramB,
@@ -764,8 +765,6 @@ export class MaxDexClient {
         TOKEN_PROGRAM_ID,
         ASSOCIATED_TOKEN_PROGRAM_ID
       ),
-      tokenMint,
-      sellLedger: getSellLedgerAddress(tokenMint, user),
       associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
       systemProgram: SystemProgram.programId,
     };
@@ -820,9 +819,8 @@ export class MaxDexClient {
   }
 
   /**
-   * The IDL for add_liquidity / swap / remove_liquidity / withdraw_protocol_fees
-   * does not declare any remaining accounts, and the program does not use
-   * Transfer Hook extra-account-metas. Return an empty list.
+   * The deployed program's add_liquidity / swap / remove_liquidity do not
+   * declare any remaining accounts. Return an empty list.
    */
   private async buildPoolRemainingAccounts(
     _pool: PublicKey,
@@ -833,35 +831,10 @@ export class MaxDexClient {
     return [];
   }
 
-  private async getTreasuryBalance(_mint: PublicKey): Promise<bigint> {
-    // The IDL does not declare a treasury account on deploy_token,
-    // add_liquidity, or seed_pool_from_treasury. The treasury branch is
-    // unreachable for this program version — return 0 so callers fall back
-    // to addLiquidity.
-    return BigInt(0);
-  }
-
-  private async buildSeedFromTreasuryIx(
-    _mint: PublicKey,
-    _poolAccounts: any,
-    _amountToken: number,
-    _amountSol: number,
-    _minLp: number,
-    _user: PublicKey,
-    _remainingAccounts: AccountMeta[]
-  ): Promise<TransactionInstruction> {
-    throw new Error("seed_pool_from_treasury is not available in this program");
-  }
-
   /**
-   * Creates a pool and seeds it with liquidity.
-   *
-   * `nonSolProgram` is resolved from the ACTUAL `nonSolMint` against the sorted
-   * `mintA`/`mintB`, not from `isSolA`/`isSolB`. The sorted
-   * `tokenProgramA`/`tokenProgramB` correspond to the sorted mint order, so
-   * matching them against the unsorted booleans produces the wrong token
-   * program for the non-SOL token and the ATA instruction fails with
-   * IncorrectProgramId.
+   * Creates a pool and seeds it with liquidity. Two instructions in one tx:
+   * createPool + addLiquidity. If the pair includes WSOL, wraps SOL first.
+   * Ensures the user's ATA for the non-SOL token exists.
    */
   async createPoolWithLiquidity(
     tokenA: PublicKey,
@@ -903,7 +876,6 @@ export class MaxDexClient {
 
     const userPublicKey = this.provider.wallet.publicKey;
 
-    // ---- SOL balance pre-check ----
     const solAmountLamports = isSolA ? amountA : isSolB ? amountB : 0;
     if (solAmountLamports > 0) {
       const balance = await this.getSolBalance(userPublicKey);
@@ -1117,16 +1089,17 @@ export class MaxDexClient {
     const {
       tokenProgramA,
       tokenProgramB,
+      tokenProgramLp,
       pool: poolAddress,
       poolAuthority,
       mintA,
       mintB,
       vaultA,
       vaultB,
+      lpMint,
       userTokenA,
       userTokenB,
-      tokenMint,
-      sellLedger,
+      userLp,
       associatedTokenProgram,
       systemProgram,
     } = allAccounts;
@@ -1137,16 +1110,17 @@ export class MaxDexClient {
         user: userPublicKey,
         tokenProgramA,
         tokenProgramB,
+        tokenProgramLp,
         pool: poolAddress,
         poolAuthority,
         mintA,
         mintB,
         vaultA,
         vaultB,
+        lpMint,
         userTokenA,
         userTokenB,
-        tokenMint,
-        sellLedger,
+        userLp,
         associatedTokenProgram,
         systemProgram,
       } as any)
@@ -1350,44 +1324,6 @@ export class MaxDexClient {
     return ata;
   }
 
-  async getMaxSellAmount(mint: PublicKey, owner: PublicKey): Promise<bigint> {
-    const tokenProgram = await this.getTokenProgramId(mint);
-    const tokenAccount = getAssociatedTokenAddressSync(
-      mint,
-      owner,
-      false,
-      tokenProgram,
-      ASSOCIATED_TOKEN_PROGRAM_ID
-    );
-    const tokenAccountInfo = await this.connection.getAccountInfo(tokenAccount);
-    const balance = tokenAccountInfo
-      ? BigInt(
-          (
-            await getAccount(this.connection, tokenAccount, "confirmed", tokenProgram)
-          ).amount.toString()
-        )
-      : BigInt(0);
-    const ledger = (await this.program.account.sellLedger.fetchNullable(
-      getSellLedgerAddress(mint, owner)
-    )) as any;
-    const currentSlot = await this.connection.getSlot("confirmed");
-    const currentTime = await this.connection.getBlockTime(currentSlot);
-    const currentHour = Math.floor((currentTime ?? Date.now() / 1000) / 3600);
-    let soldInWindow = BigInt(0);
-
-    if (ledger) {
-      ledger.hours.forEach((hour: any, index: number) => {
-        if (Number(hour.toString()) > currentHour - 24) {
-          soldInWindow += BigInt(ledger.sold[index].toString());
-        }
-      });
-    }
-
-    const holdings = balance + soldInWindow;
-    const allowance = holdings / BigInt(10) - soldInWindow;
-    return allowance > BigInt(0) ? allowance : BigInt(0);
-  }
-
   async validateSwapPossibility(
     pool: PublicKey,
     tokenIn: PublicKey,
@@ -1419,26 +1355,6 @@ export class MaxDexClient {
           valid: false,
           error: `Insufficient balance. Have: ${userBalance}, Need: ${amountIn}`,
         };
-      }
-
-      if (!tokenIn.equals(NATIVE_MINT)) {
-        const maxSell = await this.getMaxSellAmount(tokenIn, userPublicKey);
-        if (BigInt(amountIn) > maxSell) {
-          const mintAccount = await getMint(
-            this.connection,
-            tokenIn,
-            "confirmed",
-            await this.getTokenProgramId(tokenIn)
-          );
-          const maxSellDisplay = Number(maxSell) / Math.pow(10, mintAccount.decimals);
-          return {
-            valid: false,
-            error: `Sell limit exceeded. Maximum available in the current 24-hour window: ${maxSellDisplay.toLocaleString(
-              undefined,
-              { maximumFractionDigits: mintAccount.decimals }
-            )}`,
-          };
-        }
       }
 
       return { valid: true };
