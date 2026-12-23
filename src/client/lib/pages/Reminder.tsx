@@ -1,6 +1,4 @@
 import React, { FormEvent, useCallback, useEffect, useState } from 'react';
-import { useAppContext } from '../../context/AppContext';
-
 interface ReminderPost {
   id: string;
   tokenMint: string | null;
@@ -11,9 +9,7 @@ interface ReminderPost {
 }
 
 const Reminder: React.FC = () => {
-  const { deployedTokens } = useAppContext();
   const [posts, setPosts] = useState<ReminderPost[]>([]);
-  const [tokenMint, setTokenMint] = useState('');
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [posting, setPosting] = useState(false);
@@ -44,7 +40,6 @@ const Reminder: React.FC = () => {
     const text = message.trim();
     if (!text || posting) return;
 
-    const token = deployedTokens.find((item) => item.mint === tokenMint);
     setPosting(true);
     setStatus('');
     try {
@@ -53,16 +48,15 @@ const Reminder: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: text,
-          tokenMint: token?.mint || null,
-          tokenName: token?.name || null,
-          tokenSymbol: token?.symbol || null,
+          tokenMint: null,
+          tokenName: null,
+          tokenSymbol: null,
         }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || `Could not publish post (${response.status})`);
       setPosts((current) => [data.post, ...current]);
       setMessage('');
-      setTokenMint('');
       setIsComposerOpen(false);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not publish post');
@@ -89,13 +83,6 @@ const Reminder: React.FC = () => {
       <div className="reminder-layout">
         <form className={`reminder-composer${isComposerOpen ? ' is-open' : ''}`} onSubmit={handlePost}>
           <h2>Create Post</h2>
-          <label htmlFor="reminder-token">Token</label>
-          <select id="reminder-token" value={tokenMint} onChange={(event) => setTokenMint(event.target.value)}>
-            <option value="">General community post</option>
-            {deployedTokens.map((token) => (
-              <option key={token.mint} value={token.mint}>{token.name} ({token.symbol})</option>
-            ))}
-          </select>
           <label htmlFor="reminder-message">Your post</label>
           <textarea
             id="reminder-message"
@@ -183,9 +170,9 @@ const Reminder: React.FC = () => {
         .reminder-composer { box-sizing: border-box; width: 100%; margin: 0; padding: 24px; background: #101722; border: 1px solid #2a3545; border-radius: 14px; }
         .reminder-composer h2 { margin: 0 0 20px; color: #8eb9e8; font-size: 18px; letter-spacing: .5px; }
         .reminder-composer label { display: block; margin: 0 0 7px; color: #8e9bae; font-size: 11px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; }
-        .reminder-composer select, .reminder-composer textarea { box-sizing: border-box; width: 100%; margin-bottom: 12px; padding: 11px 12px; color: #e6edf5; background: #0a0e15; border: 1px solid #2a3545; border-radius: 8px; font: inherit; }
+        .reminder-composer textarea { box-sizing: border-box; width: 100%; margin-bottom: 12px; padding: 11px 12px; color: #e6edf5; background: #0a0e15; border: 1px solid #2a3545; border-radius: 8px; font: inherit; }
         .reminder-composer textarea { resize: vertical; min-height: 100px; margin: 0; line-height: 1.4; }
-        .reminder-composer select:focus, .reminder-composer textarea:focus { outline: none; border-color: #6c9bd2; }
+        .reminder-composer textarea:focus { outline: none; border-color: #6c9bd2; }
         .reminder-compose-footer { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; color: #708096; font-size: 11px; }
         .reminder-submit-button { width: 100%; margin-top: 16px; border: 0; border-radius: 8px; padding: 11px 16px; color: #0a0e15; background: #8eb9e8; font-size: 11px; font-weight: 800; letter-spacing: .7px; cursor: pointer; }
         .reminder-submit-button:disabled { opacity: .5; cursor: not-allowed; }
