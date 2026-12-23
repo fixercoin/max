@@ -169,6 +169,18 @@ export class MaxDexClient {
 
   // ---- shared: sign + send with confirmed blockhash + retry ----
 
+  private async getTransactionErrorMessage(error: any): Promise<string> {
+    const message = error?.message || String(error);
+    if (typeof error?.getLogs !== 'function') return message;
+
+    try {
+      const logs = await error.getLogs(this.connection);
+      return logs.length ? `${message}\nLogs:\n${logs.join('\n')}` : message;
+    } catch {
+      return message;
+    }
+  }
+
   private async signAndSendWithRetry(
     tx: Transaction,
     extraSigners: Keypair[] = [],
@@ -198,7 +210,7 @@ export class MaxDexClient {
         this.lastTx = signature;
         return signature;
       } catch (e: any) {
-        const msg = e?.message || '';
+        const msg = await this.getTransactionErrorMessage(e);
         const isBlockhashError =
           msg.includes('Blockhash not found') ||
           msg.includes('BlockhashNotFound') ||
@@ -218,7 +230,7 @@ export class MaxDexClient {
         if (msg.includes('insufficient funds')) {
           throw new Error('Insufficient SOL for transaction fees and account creation');
         }
-        throw e;
+        throw new Error(msg);
       }
     }
     throw new Error('Transaction failed: blockhash kept expiring during signing');
@@ -324,26 +336,53 @@ export class MaxDexClient {
     network: string = 'devnet'
   ): Promise<string> {
     const tx = await this.fetchMetadataTransaction(mint, name, symbol, uri, network);
-    const latest = await this.connection.getLatestBlockhash('confirmed');
-    if (tx instanceof Transaction) {
-      tx.recentBlockhash = latest.blockhash;
-      tx.lastValidBlockHeight = latest.lastValidBlockHeight;
-      tx.feePayer = this.provider.wallet.publicKey;
-    } else {
-      tx.message.recentBlockhash = latest.blockhash;
+    let signature: string | undefined;
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const latest = await this.connection.getLatestBlockhash('confirmed');
+      if (tx instanceof Transaction) {
+        tx.recentBlockhash = latest.blockhash;
+        tx.lastValidBlockHeight = latest.lastValidBlockHeight;
+        tx.feePayer = this.provider.wallet.publicKey;
+      } else {
+        tx.message.recentBlockhash = latest.blockhash;
+      }
+
+      const signed = await this.provider.wallet.signTransaction(tx);
+      try {
+        signature = await this.connection.sendRawTransaction(signed.serialize(), {
+          skipPreflight: false,
+          preflightCommitment: 'confirmed',
+          maxRetries: 2,
+        });
+        await this.connection.confirmTransaction(
+          { signature, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight },
+          'confirmed'
+        );
+        this.lastTx = signature;
+        break;
+      } catch (e: any) {
+        const message = await this.getTransactionErrorMessage(e);
+        const isBlockhashError =
+          message.includes('Blockhash not found') ||
+          message.includes('BlockhashNotFound') ||
+          message.includes('block height exceeded');
+
+        if (isBlockhashError && signature) {
+          const status = (await this.connection.getSignatureStatuses([signature])).value[0];
+          if (status?.confirmationStatus === 'confirmed' || status?.confirmationStatus === 'finalized') {
+            this.lastTx = signature;
+            break;
+          }
+          if (status?.err) throw new Error(`Transaction failed: ${JSON.stringify(status.err)}`);
+        }
+        if (!isBlockhashError || attempt === 4) throw new Error(message);
+        console.warn(`[send] metadata blockhash expired, retrying (${attempt + 1}/5)`);
+        signature = undefined;
+      }
     }
 
-    const signed = await this.provider.wallet.signTransaction(tx);
-    const signature = await this.connection.sendRawTransaction(signed.serialize(), {
-      skipPreflight: false,
-      preflightCommitment: 'confirmed',
-      maxRetries: 2,
-    });
-    await this.connection.confirmTransaction(
-      { signature, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight },
-      'confirmed'
-    );
-    this.lastTx = signature;
+    if (!signature) throw new Error('Metadata transaction failed after blockhash retries');
 
     const authority = this.provider.wallet.publicKey;
     let mintAccount = await getMint(this.connection, mint, 'confirmed', TOKEN_2022_PROGRAM_ID);
