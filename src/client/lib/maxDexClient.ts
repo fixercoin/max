@@ -1,6 +1,6 @@
 import * as anchor from "@coral-xyz/anchor";
 import { Program } from "@coral-xyz/anchor";
-import { PublicKey, Keypair, Connection, SystemProgram, Transaction, VersionedTransaction, TransactionInstruction, AccountMeta } from "@solana/web3.js";
+import { PublicKey, Keypair, Connection, SystemProgram, Transaction, VersionedTransaction, TransactionInstruction, TransactionMessage, AccountMeta } from "@solana/web3.js";
 import bs58 from "bs58";
 import {
   TOKEN_PROGRAM_ID,
@@ -203,10 +203,11 @@ export class MaxDexClient {
           preflightCommitment: 'confirmed',
           maxRetries: 2,
         });
-        await this.connection.confirmTransaction(
+        const confirmation = await this.connection.confirmTransaction(
           { signature, blockhash, lastValidBlockHeight },
           'confirmed'
         );
+        if (confirmation.value.err) throw new Error(`Transaction failed: ${JSON.stringify(confirmation.value.err)}`);
         this.lastTx = signature;
         return signature;
       } catch (e: any) {
@@ -217,11 +218,11 @@ export class MaxDexClient {
           msg.includes('block height exceeded');
         if (isBlockhashError && signature) {
           const status = (await this.connection.getSignatureStatuses([signature])).value[0];
+          if (status?.err) throw new Error(`Transaction failed: ${JSON.stringify(status.err)}`);
           if (status?.confirmationStatus === 'confirmed' || status?.confirmationStatus === 'finalized') {
             this.lastTx = signature;
             return signature;
           }
-          if (status?.err) throw new Error(`Transaction failed: ${JSON.stringify(status.err)}`);
         }
         if (isBlockhashError && attempt < maxAttempts - 1) {
           console.warn(`[send] blockhash expired, retrying (${attempt + 1}/${maxAttempts})`);
@@ -242,8 +243,10 @@ export class MaxDexClient {
     name: string,
     symbol: string,
     decimals: number,
-    initialSupply: number
-  ): Promise<PublicKey> {
+    initialSupply: number,
+    metadataUri: string,
+    network: string = 'devnet'
+  ): Promise<{ mint: PublicKey; signature: string }> {
     const authority = this.provider.wallet.publicKey;
     const mintKeypair = Keypair.generate();
     const configAddress = getConfigAddress();
@@ -284,9 +287,19 @@ export class MaxDexClient {
       ? [configInstruction, deployInstruction]
       : [deployInstruction];
 
+    const metadataTx = await this.fetchMetadataTransaction(mintKeypair.publicKey, name, symbol, metadataUri, network);
+    const metadataInstructions = metadataTx instanceof Transaction
+      ? metadataTx.instructions
+      : TransactionMessage.decompile(metadataTx.message).instructions;
+    instructions.push(
+      ...metadataInstructions,
+      createSetAuthorityInstruction(mintKeypair.publicKey, authority, AuthorityType.MintTokens, null, [], TOKEN_2022_PROGRAM_ID),
+      createSetAuthorityInstruction(mintKeypair.publicKey, authority, AuthorityType.FreezeAccount, null, [], TOKEN_2022_PROGRAM_ID)
+    );
+
     const tx = new Transaction().add(...instructions);
-    await this.signAndSendWithRetry(tx, [mintKeypair]);
-    return mintKeypair.publicKey;
+    const signature = await this.signAndSendWithRetry(tx, [mintKeypair]);
+    return { mint: mintKeypair.publicKey, signature };
   }
 
   // ---- attachMetadata ----
@@ -825,7 +838,13 @@ export class MaxDexClient {
       .remainingAccounts(await this.buildPoolRemainingAccounts(pool, poolAccount.mintA, poolAccount.mintB, userPublicKey))
       .instruction();
 
-    const tx = new Transaction().add(ix);
+    // Native SOL input is wrapped in the same transaction, so one signature covers both
+    // and a failed swap leaves no SOL stranded as wSOL.
+    const wrapInstructions = tokenIn.equals(NATIVE_MINT)
+      ? (await this.buildWrapSolInstructions(amountIn)).instructions
+      : [];
+
+    const tx = new Transaction().add(...wrapInstructions, ix);
     return this.signAndSendWithRetry(tx);
   }
 
@@ -1021,7 +1040,10 @@ export class MaxDexClient {
       const reserveOut = isAtoB ? poolAccount.reserveB : poolAccount.reserveA;
       if (reserveIn.isZero() || reserveOut.isZero()) return { valid: false, error: 'Pool has no liquidity' };
 
-      const userBalance = await this.getTokenBalance(tokenIn, userPublicKey);
+      // SOL input is wrapped by swap() itself, so the spendable balance is native lamports.
+      const userBalance = tokenIn.equals(NATIVE_MINT)
+        ? await this.connection.getBalance(userPublicKey, 'confirmed')
+        : await this.getTokenBalance(tokenIn, userPublicKey);
       if (userBalance < amountIn) return { valid: false, error: `Insufficient balance. Have: ${userBalance}, Need: ${amountIn}` };
 
       if (!tokenIn.equals(NATIVE_MINT)) {

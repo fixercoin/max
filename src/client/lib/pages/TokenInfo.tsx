@@ -323,8 +323,6 @@ const TokenInfo: React.FC = () => {
           );
           return;
         }
-        setSwapStatus('Wrapping SOL to wSOL...');
-        await dexClient.wrapSol(amountInRaw);
       } else {
         const balanceIn = await dexClient.getTokenBalance(tokenIn, userPubkey);
         if (balanceIn < amountInRaw) {
