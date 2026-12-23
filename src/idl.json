@@ -280,6 +280,13 @@
           }
         },
         {
+          "name": "token_mint"
+        },
+        {
+          "name": "sell_ledger",
+          "writable": true
+        },
+        {
           "name": "associated_token_program",
           "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
         },
@@ -999,6 +1006,13 @@
           }
         },
         {
+          "name": "token_mint"
+        },
+        {
+          "name": "sell_ledger",
+          "writable": true
+        },
+        {
           "name": "associated_token_program",
           "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
         },
@@ -1045,9 +1059,6 @@
         },
         {
           "name": "token_program_b"
-        },
-        {
-          "name": "token_program_lp"
         },
         {
           "name": "pool",
@@ -1118,10 +1129,6 @@
         },
         {
           "name": "vault_b",
-          "writable": true
-        },
-        {
-          "name": "lp_mint",
           "writable": true
         },
         {
@@ -1239,61 +1246,11 @@
           }
         },
         {
-          "name": "user_lp",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "account",
-                "path": "user"
-              },
-              {
-                "kind": "account",
-                "path": "token_program_lp"
-              },
-              {
-                "kind": "account",
-                "path": "lp_mint"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                140,
-                151,
-                37,
-                143,
-                78,
-                36,
-                137,
-                241,
-                187,
-                61,
-                16,
-                41,
-                20,
-                142,
-                13,
-                131,
-                11,
-                90,
-                19,
-                153,
-                218,
-                255,
-                16,
-                132,
-                4,
-                142,
-                123,
-                216,
-                219,
-                233,
-                248,
-                89
-              ]
-            }
-          }
+          "name": "token_mint"
+        },
+        {
+          "name": "sell_ledger",
+          "writable": true
         },
         {
           "name": "associated_token_program",
@@ -1609,6 +1566,19 @@
         37,
         202
       ]
+    },
+    {
+      "name": "SellLedger",
+      "discriminator": [
+        39,
+        158,
+        15,
+        176,
+        55,
+        111,
+        173,
+        149
+      ]
     }
   ],
   "errors": [
@@ -1666,6 +1636,31 @@
       "code": 6010,
       "name": "InsufficientProtocolFees",
       "msg": "Requested amount exceeds accrued protocol fees"
+    },
+    {
+      "code": 6011,
+      "name": "SellLimitExceeded",
+      "msg": "Sell limit exceeded: at most 10% of holdings can be sold per 24 hours"
+    },
+    {
+      "code": 6012,
+      "name": "InsufficientTreasury",
+      "msg": "Requested amount exceeds the treasury balance"
+    },
+    {
+      "code": 6013,
+      "name": "Unauthorized",
+      "msg": "Signer is not authorized for this action"
+    },
+    {
+      "code": 6014,
+      "name": "InvalidHookAccount",
+      "msg": "Transfer hook account does not match the expected address"
+    },
+    {
+      "code": 6015,
+      "name": "TransferRestricted",
+      "msg": "Tokens can only be bought from or sold to the pool, not transferred between wallets"
     }
   ],
   "types": [
@@ -1785,6 +1780,32 @@
           {
             "name": "bump",
             "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SellLedger",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "hours",
+            "type": {
+              "array": [
+                "i64",
+                24
+              ]
+            }
+          },
+          {
+            "name": "sold",
+            "type": {
+              "array": [
+                "u64",
+                24
+              ]
+            }
           }
         ]
       }

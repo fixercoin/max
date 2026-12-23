@@ -51,7 +51,6 @@ const DeployTokenPage: React.FC = () => {
   const [selectedPreset, setSelectedPreset] = useState<string>('custom');
   const [selectedNetwork, setSelectedNetwork] = useState<string>('devnet');
   const [selectedTokenStandard, setSelectedTokenStandard] = useState<string>('spl');
-  const [selectedMintAuthority, setSelectedMintAuthority] = useState<string>('wallet');
   const [showSettings, setShowSettings] = useState(false);
 
   useEffect(() => {
@@ -373,12 +372,8 @@ const DeployTokenPage: React.FC = () => {
                     </select>
                   </div>
                   <div className="form-group">
-                    <label className="form-label">MINT AUTHORITY</label>
-                    <select className="form-select" value={selectedMintAuthority} onChange={(e) => setSelectedMintAuthority(e.target.value)}>
-                      <option value="wallet">CURRENT WALLET</option>
-                      <option value="multisig">MULTI-SIG COMING SOON</option>
-                      <option value="timelock">TIME-LOCK COMING SOON</option>
-                    </select>
+                    <label className="form-label">MINT / FREEZE AUTHORITY</label>
+                    <div className="form-input" role="status">REVOKED AUTOMATICALLY AFTER INITIAL SUPPLY IS MINTED</div>
                   </div>
                 </div>
               )}

@@ -1,0 +1,13 @@
+[features]
+seeds = false
+skip-lint = false
+
+[programs.devnet]
+max_dex = "6HhiSs8K89yZDTQ5QcQ8mgb5PmP3HyHj34vTkRaBPuPx"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"
+
+[workspace]
+members = ["."]
