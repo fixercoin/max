@@ -46,12 +46,18 @@ const ATTACH_METADATA_ENDPOINT = "/api/attach-metadata";
 
 /** Solana packet size limit — a serialized legacy tx must fit in this. */
 const MAX_TX_BYTES = 1232;
+/** Placeholder blockhash used only for size measurement. */
+const DUMMY_BLOCKHASH = "11111111111111111111111111111111";
+/** Safety margin reserved for signature + blockhash overhead. */
+const SIZE_MARGIN = 64;
 
 export type TokenStandard = "spl" | "spl2022";
 
 export interface DeployTokenProgress {
-  step: "preparing" | "signing-mint" | "signing-revoke";
+  step: "preparing" | "signing-mint" | "signing-metadata" | "verifying";
   message: string;
+  txIndex?: number;
+  txCount?: number;
 }
 
 export interface DeployTokenOptions {
@@ -61,6 +67,18 @@ export interface DeployTokenOptions {
 
 export interface CreatePoolOptions {
   onProgress?: (message: string) => void;
+}
+
+export interface DeployTokenResult {
+  mint: PublicKey;
+  /** Last signature (convenience). */
+  signature: string;
+  /** Every signature sent, in order: [mintTx, metadataTx, ...splits]. */
+  signatures: string[];
+  /** Signature of the mint tx (tx 1). */
+  mintSignature: string;
+  /** Signature of the metadata+revoke tx (tx 2). */
+  metadataSignature: string;
 }
 
 export function sortMints(a: PublicKey, b: PublicKey): [PublicKey, PublicKey] {
@@ -100,11 +118,25 @@ export function getSellLedgerAddress(mint: PublicKey, owner: PublicKey): PublicK
   return PublicKey.findProgramAddressSync([SEED_SELL_LEDGER, mint.toBuffer(), owner.toBuffer()], DEX_PROGRAM_ID)[0];
 }
 
+/**
+ * Measures a Transaction's serialized size without requiring a real blockhash.
+ * Sets a placeholder blockhash/feePayer internally (restored afterwards) so
+ * serialize() never throws "recentBlockhash required". Any other serialize
+ * error is re-thrown so it isn't masked as a bogus MAX_SAFE_INTEGER size.
+ */
 function txByteLength(tx: Transaction): number {
+  const hadBlockhash = tx.recentBlockhash;
+  const hadFeePayer = tx.feePayer;
   try {
+    if (!tx.recentBlockhash) tx.recentBlockhash = DUMMY_BLOCKHASH;
+    if (!tx.feePayer) tx.feePayer = PublicKey.default;
     return tx.serialize({ requireAllSignatures: false, verifySignatures: false }).length;
-  } catch {
-    return Number.MAX_SAFE_INTEGER;
+  } catch (e) {
+    console.error("[txByteLength] serialize failed:", e);
+    throw e;
+  } finally {
+    tx.recentBlockhash = hadBlockhash;
+    tx.feePayer = hadFeePayer;
   }
 }
 
@@ -196,20 +228,23 @@ export class MaxDexClient {
   ): Promise<string> {
     const authority = this.provider.wallet.publicKey;
 
-    // Guard against the 1232-byte packet limit before we ever ask the wallet.
-    const approxLen = txByteLength(tx);
-    if (approxLen > MAX_TX_BYTES) {
-      throw new Error(
-        `Transaction too large (${approxLen} bytes, limit ${MAX_TX_BYTES}). ` +
-          `Split the instructions across multiple transactions.`
-      );
-    }
-
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const { blockhash, lastValidBlockHeight } =
         await this.connection.getLatestBlockhash("confirmed");
       tx.recentBlockhash = blockhash;
       tx.feePayer = authority;
+
+      // Size check AFTER blockhash + feePayer are set, so serialize() works.
+      const serialized = tx.serialize({
+        requireAllSignatures: false,
+        verifySignatures: false,
+      });
+      if (serialized.length > MAX_TX_BYTES) {
+        throw new Error(
+          `Transaction too large (${serialized.length} bytes, limit ${MAX_TX_BYTES}). ` +
+            `Split the instructions across multiple transactions.`
+        );
+      }
 
       for (const s of extraSigners) tx.partialSign(s);
       const signed = await this.provider.wallet.signTransaction(tx);
@@ -264,22 +299,25 @@ export class MaxDexClient {
   }
 
   /**
-   * Sends a list of instructions, automatically splitting into multiple
-   * transactions if they don't fit in a single packet. Returns all signatures.
+   * Sends a list of instructions, auto-splitting into multiple transactions
+   * if the group exceeds the packet size. Each chunk's mint-keypair signing
+   * is filtered to only the chunks that actually reference the mint as a
+   * signer. Returns all signatures in order.
    */
   private async sendInstructions(
     instructions: TransactionInstruction[],
     extraSigners: Keypair[] = [],
-    onProgress?: (message: string) => void
+    onProgress?: (message: string, index: number, total: number) => void
   ): Promise<string[]> {
+    if (instructions.length === 0) return [];
+
     const chunks: TransactionInstruction[][] = [];
     let current: TransactionInstruction[] = [];
 
     for (const ix of instructions) {
       const candidate = new Transaction().add(...current, ix);
-      // Reserve a small margin for signature + blockhash overhead that the
-      // wallet adds during signing.
-      if (current.length > 0 && txByteLength(candidate) > MAX_TX_BYTES - 64) {
+      const len = txByteLength(candidate);
+      if (current.length > 0 && len > MAX_TX_BYTES - SIZE_MARGIN) {
         chunks.push(current);
         current = [ix];
       } else {
@@ -290,11 +328,12 @@ export class MaxDexClient {
 
     const signatures: string[] = [];
     for (let i = 0; i < chunks.length; i++) {
-      onProgress?.(`Signing transaction ${i + 1}/${chunks.length}...`);
+      onProgress?.(`Signing transaction ${i + 1}/${chunks.length}...`, i, chunks.length);
       const tx = new Transaction().add(...chunks[i]);
-      // Mint keypair only signs the tx that actually includes the mint.
       const signersForChunk = extraSigners.filter((s) =>
-        chunks[i].some((ix) => ix.keys.some((k) => k.pubkey.equals(s.publicKey) && k.isSigner))
+        chunks[i].some((ix) =>
+          ix.keys.some((k) => k.pubkey.equals(s.publicKey) && k.isSigner)
+        )
       );
       const sig = await this.signAndSendWithRetry(tx, signersForChunk);
       signatures.push(sig);
@@ -302,12 +341,33 @@ export class MaxDexClient {
     return signatures;
   }
 
-  // ---- deployToken ----
+  /**
+   * Sends a single explicitly-grouped transaction (no splitting). Used when
+   * the caller wants a guaranteed one-signature step. Throws if over limit.
+   */
+  private async sendSingleTransaction(
+    instructions: TransactionInstruction[],
+    extraSigners: Keypair[] = []
+  ): Promise<string> {
+    const tx = new Transaction().add(...instructions);
+    return this.signAndSendWithRetry(tx, extraSigners);
+  }
+
+  // ---- deployToken (TWO transactions) ----
 
   /**
-   * Deploys a token (mint + TokenInfo + treasury + metadata) and revokes both
-   * mint and freeze authority. Instructions are automatically split across
-   * multiple transactions if they exceed the 1232-byte packet limit.
+   * Deploys a token in two distinct signing steps:
+   *
+   *   TX 1 — initializeConfig (if needed) + deployToken(mint, tokenInfo,
+   *          treasury, extraAccountMetas). Signed by wallet + mint keypair.
+   *
+   *   TX 2 — metadata instructions (from backend) + revoke mint authority
+   *          + revoke freeze authority. Signed by wallet only.
+   *
+   * If TX 2's instruction group still exceeds 1232 bytes, it is split
+   * further into TX 2a / TX 2b automatically by sendInstructions.
+   *
+   * Pool creation is NOT done here — call createPoolWithLiquidity() after.
    */
   async deployToken(
     name: string,
@@ -317,7 +377,7 @@ export class MaxDexClient {
     metadataUri: string,
     network: string = "devnet",
     options: DeployTokenOptions = {}
-  ): Promise<{ mint: PublicKey; signature: string; signatures: string[] }> {
+  ): Promise<DeployTokenResult> {
     const tokenStandard: TokenStandard = options.tokenStandard ?? "spl2022";
     const tokenProgram = tokenProgramFor(tokenStandard);
     const onProgress = options.onProgress;
@@ -328,6 +388,7 @@ export class MaxDexClient {
 
     onProgress?.({ step: "preparing", message: "Preparing token deployment..." });
 
+    // ---------- TX 1: config + mint ----------
     const configInfo = await this.connection.getAccountInfo(configAddress, "confirmed");
     const configInstruction = configInfo
       ? null
@@ -365,7 +426,31 @@ export class MaxDexClient {
     if (configInstruction) mintInstructions.push(configInstruction);
     mintInstructions.push(deployInstruction);
 
-    // Metadata instructions from the backend.
+    onProgress?.({
+      step: "signing-mint",
+      message: "Sign transaction 1 of 2: token mint + metadata accounts...",
+      txIndex: 1,
+      txCount: 2,
+    });
+
+    let mintSignatures: string[];
+    try {
+      mintSignatures = await this.sendInstructions(
+        mintInstructions,
+        [mintKeypair],
+        (msg, i, total) =>
+          onProgress?.({
+            step: "signing-mint",
+            message: msg,
+            txIndex: i + 1,
+            txCount: total + 1,
+          })
+      );
+    } catch (e: any) {
+      throw new Error(`Token mint transaction failed: ${e?.message || e}`);
+    }
+
+    // ---------- TX 2: metadata + revoke ----------
     const metadataInstructions = await this.fetchMetadataInstructions(
       mintKeypair.publicKey,
       name,
@@ -373,11 +458,7 @@ export class MaxDexClient {
       metadataUri,
       network
     );
-    mintInstructions.push(...metadataInstructions);
 
-    // Revoke instructions — kept separate so a size split puts them in their
-    // own transaction. The mint keypair still signs any tx that references it
-    // as a signer.
     const revokeInstructions: TransactionInstruction[] = [
       createSetAuthorityInstruction(
         mintKeypair.publicKey,
@@ -397,22 +478,55 @@ export class MaxDexClient {
       ),
     ];
 
-    const allInstructions = [...mintInstructions, ...revokeInstructions];
+    const metadataAndRevoke = [...metadataInstructions, ...revokeInstructions];
 
-    onProgress?.({ step: "signing-mint", message: "Waiting for wallet signature..." });
-    const signatures = await this.sendInstructions(
-      allInstructions,
-      [mintKeypair],
-      (msg) => onProgress?.({ step: "signing-mint", message: msg })
-    );
+    onProgress?.({
+      step: "signing-metadata",
+      message: "Sign transaction 2 of 2: metadata + revoke authorities...",
+      txIndex: 2,
+      txCount: 2,
+    });
 
-    // Verify authorities were actually revoked (best-effort; throws if not).
+    let metadataSignatures: string[];
+    try {
+      metadataSignatures = await this.sendInstructions(
+        metadataAndRevoke,
+        [],
+        (msg, i, total) =>
+          onProgress?.({
+            step: "signing-metadata",
+            message: msg,
+            txIndex: i + 1,
+            txCount: total,
+          })
+      );
+    } catch (e: any) {
+      throw new Error(
+        `Metadata/revoke transaction failed (token mint ${mintKeypair.publicKey.toBase58()} ` +
+          `was created; call attachMetadata() to retry): ${e?.message || e}`
+      );
+    }
+
+    // ---------- verify ----------
+    onProgress?.({
+      step: "verifying",
+      message: "Verifying authorities were revoked on-chain...",
+      txIndex: 2,
+      txCount: 2,
+    });
     await this.verifyAuthoritiesRevoked(mintKeypair.publicKey, tokenProgram);
+
+    const allSignatures = [...mintSignatures, ...metadataSignatures];
+    const mintSignature = mintSignatures[mintSignatures.length - 1] ?? "";
+    const metadataSignature = metadataSignatures[metadataSignatures.length - 1] ?? "";
+    const signature = allSignatures[allSignatures.length - 1] ?? "";
 
     return {
       mint: mintKeypair.publicKey,
-      signature: signatures[signatures.length - 1],
-      signatures,
+      signature,
+      signatures: allSignatures,
+      mintSignature,
+      metadataSignature,
     };
   }
 
@@ -471,9 +585,8 @@ export class MaxDexClient {
   }
 
   /**
-   * Standalone metadata attach + authority revocation. Useful when
-   * deployToken's bundled transaction had to be split and the revoke step
-   * needs to be retried, or for tokens deployed elsewhere.
+   * Standalone metadata attach + authority revocation. Use this to retry
+   * TX 2 if deployToken failed between mint and metadata/revoke.
    */
   async attachMetadata(
     mint: PublicKey,
@@ -538,7 +651,7 @@ export class MaxDexClient {
     const signatures = await this.sendInstructions(
       [...metadataInstructions, ...revokeInstructions],
       [],
-      (msg) => options.onProgress?.({ step: "signing-mint", message: msg })
+      (msg) => options.onProgress?.({ step: "signing-metadata", message: msg })
     );
 
     mintAccount = await getMint(this.connection, mint, "confirmed", tokenProgram);
@@ -601,8 +714,7 @@ export class MaxDexClient {
       } as any)
       .instruction();
 
-    const tx = new Transaction().add(ix);
-    await this.signAndSendWithRetry(tx);
+    await this.sendSingleTransaction([ix]);
     return pool;
   }
 
@@ -699,8 +811,7 @@ export class MaxDexClient {
 
   async wrapSol(amountLamports: number): Promise<PublicKey> {
     const { instructions, wSolAta } = await this.buildWrapSolInstructions(amountLamports);
-    const tx = new Transaction().add(...instructions);
-    await this.signAndSendWithRetry(tx);
+    await this.sendSingleTransaction(instructions);
     return wSolAta;
   }
 
@@ -788,9 +899,10 @@ export class MaxDexClient {
   }
 
   /**
-   * Creates a pool and seeds it with liquidity in a single transaction
-   * (auto-splitting if the instruction set exceeds the packet limit).
-   * Wraps SOL automatically when one side is WSOL.
+   * Creates a pool and seeds it with liquidity. The instructions are grouped
+   * as one logical pool-creation step and auto-split if they exceed the
+   * packet limit. Wraps SOL automatically when one side is WSOL, and ensures
+   * the user's ATA for the non-SOL token exists before addLiquidity.
    */
   async createPoolWithLiquidity(
     tokenA: PublicKey,
@@ -955,7 +1067,7 @@ export class MaxDexClient {
 
     return {
       pool,
-      signature: signatures[signatures.length - 1],
+      signature: signatures[signatures.length - 1] ?? "",
       signatures,
     };
   }
@@ -1003,8 +1115,7 @@ export class MaxDexClient {
       )
       .instruction();
 
-    const tx = new Transaction().add(ix);
-    return this.signAndSendWithRetry(tx);
+    return this.sendSingleTransaction([ix]);
   }
 
   async removeLiquidity(
@@ -1030,8 +1141,7 @@ export class MaxDexClient {
       )
       .instruction();
 
-    const tx = new Transaction().add(ix);
-    return this.signAndSendWithRetry(tx);
+    return this.sendSingleTransaction([ix]);
   }
 
   async swap(
@@ -1106,8 +1216,9 @@ export class MaxDexClient {
       ? (await this.buildWrapSolInstructions(amountIn)).instructions
       : [];
 
-    const tx = new Transaction().add(...wrapInstructions, ix);
-    return this.signAndSendWithRetry(tx);
+    return this.sendInstructions([...wrapInstructions, ix], []).then(
+      (sigs) => sigs[sigs.length - 1] ?? ""
+    );
   }
 
   async withdrawProtocolFees(pool: PublicKey, amountA: number, amountB: number): Promise<string> {
@@ -1152,8 +1263,7 @@ export class MaxDexClient {
       )
       .instruction();
 
-    const tx = new Transaction().add(ix);
-    return this.signAndSendWithRetry(tx);
+    return this.sendSingleTransaction([ix]);
   }
 
   async getPoolAccount(pool: PublicKey): Promise<any> {
@@ -1281,17 +1391,15 @@ export class MaxDexClient {
     const accountInfo = await this.connection.getAccountInfo(ata);
     if (accountInfo) return ata;
 
-    const tx = new Transaction().add(
-      createAssociatedTokenAccountInstruction(
-        this.provider.wallet.publicKey,
-        ata,
-        owner,
-        mint,
-        programId,
-        ASSOCIATED_TOKEN_PROGRAM_ID
-      )
+    const ix = createAssociatedTokenAccountInstruction(
+      this.provider.wallet.publicKey,
+      ata,
+      owner,
+      mint,
+      programId,
+      ASSOCIATED_TOKEN_PROGRAM_ID
     );
-    await this.signAndSendWithRetry(tx);
+    await this.sendSingleTransaction([ix]);
     return ata;
   }
 
@@ -1360,7 +1468,10 @@ export class MaxDexClient {
         ? await this.connection.getBalance(userPublicKey, "confirmed")
         : await this.getTokenBalance(tokenIn, userPublicKey);
       if (userBalance < amountIn) {
-        return { valid: false, error: `Insufficient balance. Have: ${userBalance}, Need: ${amountIn}` };
+        return {
+          valid: false,
+          error: `Insufficient balance. Have: ${userBalance}, Need: ${amountIn}`,
+        };
       }
 
       if (!tokenIn.equals(NATIVE_MINT)) {
@@ -1425,11 +1536,17 @@ export class MaxDexClient {
     try {
       const balanceA = await this.getTokenBalance(tokenA, userPublicKey);
       if (balanceA < amountA) {
-        return { valid: false, error: `Insufficient tokenA balance. Have: ${balanceA}, Need: ${amountA}` };
+        return {
+          valid: false,
+          error: `Insufficient tokenA balance. Have: ${balanceA}, Need: ${amountA}`,
+        };
       }
       const balanceB = await this.getTokenBalance(tokenB, userPublicKey);
       if (balanceB < amountB) {
-        return { valid: false, error: `Insufficient tokenB balance. Have: ${balanceB}, Need: ${amountB}` };
+        return {
+          valid: false,
+          error: `Insufficient tokenB balance. Have: ${balanceB}, Need: ${amountB}`,
+        };
       }
       return { valid: true };
     } catch (e: any) {
