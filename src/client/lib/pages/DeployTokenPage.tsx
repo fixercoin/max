@@ -17,7 +17,9 @@ interface DeploymentResult {
   mint: string;
   tokenInfo: string;
   metadataUri: string;
-  metadataSignatures: string[];
+  mintSignature: string;
+  metadataSignature: string;
+  allTokenSignatures: string[];
   poolAddress: string;
   poolSignatures: string[];
   name: string;
@@ -41,7 +43,8 @@ type DeployStep =
   | "uploading-logo"
   | "uploading-banner"
   | "uploading-metadata"
-  | "signing-token"
+  | "signing-token-1"
+  | "signing-token-2"
   | "signing-pool"
   | "verifying"
   | "done"
@@ -52,12 +55,30 @@ const STEP_LABELS: Record<DeployStep, string> = {
   "uploading-logo": "UPLOADING LOGO TO IPFS...",
   "uploading-banner": "UPLOADING BANNER TO IPFS...",
   "uploading-metadata": "UPLOADING METADATA JSON TO IPFS...",
-  "signing-token": "SIGNING TOKEN DEPLOYMENT...",
-  "signing-pool": "SIGNING POOL CREATION...",
+  "signing-token-1": "SIGN TRANSACTION 1/3 — TOKEN MINT...",
+  "signing-token-2": "SIGN TRANSACTION 2/3 — METADATA + REVOKE AUTHORITIES...",
+  "signing-pool": "SIGN TRANSACTION 3/3 — CREATE POOL + LIQUIDITY...",
   verifying: "VERIFYING ON-CHAIN STATE...",
   done: "DEPLOYMENT COMPLETE",
   error: "DEPLOYMENT ERROR",
 };
+
+interface PendingMint {
+  mint: PublicKey;
+  name: string;
+  symbol: string;
+  decimals: number;
+  supply: number;
+  metadataUri: string;
+  tokenStandard: TokenStandard;
+  logoGateway: string | null;
+  tokenLiquidity: number;
+  solLiquidity: number;
+  mintSignature: string;
+  metadataSignature: string;
+  /** true if TX 2 (metadata+revoke) failed and needs attachMetadata retry. */
+  needsMetadataRetry: boolean;
+}
 
 const DeployTokenPage: React.FC = () => {
   const { wallet, deployedTokens, setDeployedTokens, dexClient, setDexClient, pools, setPools } =
@@ -73,25 +94,13 @@ const DeployTokenPage: React.FC = () => {
   const [tokenBanner, setTokenBanner] = useState<string | null>(null);
   const [tokenBannerFile, setTokenBannerFile] = useState<File | null>(null);
 
-  // Liquidity inputs — no longer hard-coded.
   const [initialTokenLiquidity, setInitialTokenLiquidity] = useState<number | "">("");
   const [initialSolLiquidity, setInitialSolLiquidity] = useState<number | "">("");
 
   const [status, setStatus] = useState("READY SOLANA DEVNET");
   const [step, setStep] = useState<DeployStep>("idle");
   const [lastDeployment, setLastDeployment] = useState<DeploymentResult | null>(null);
-  const [pendingMint, setPendingMint] = useState<{
-    mint: PublicKey;
-    name: string;
-    symbol: string;
-    decimals: number;
-    supply: number;
-    metadataUri: string;
-    tokenStandard: TokenStandard;
-    logoGateway: string | null;
-    tokenLiquidity: number;
-    solLiquidity: number;
-  } | null>(null);
+  const [pendingMint, setPendingMint] = useState<PendingMint | null>(null);
   const [isDeploying, setIsDeploying] = useState(false);
 
   const [selectedPreset, setSelectedPreset] = useState<string>("custom");
@@ -129,7 +138,6 @@ const DeployTokenPage: React.FC = () => {
       setTokenSymbol(config.symbol);
       setTokenSupply(config.supply);
       setTokenDecimals(config.decimals);
-      // Default liquidity: 80% of supply into the pool, 1 SOL.
       setInitialTokenLiquidity(Math.floor(config.supply * 0.8));
       setInitialSolLiquidity(1);
     } else {
@@ -260,7 +268,7 @@ const DeployTokenPage: React.FC = () => {
     setIsDeploying(true);
     setLastDeployment(null);
 
-    let pending: typeof pendingMint = null;
+    let pending: PendingMint | null = null;
 
     try {
       // ---- 1. IPFS uploads ----
@@ -293,14 +301,14 @@ const DeployTokenPage: React.FC = () => {
       if (bannerUri) metadataJson.banner = ipfsToGateway(bannerUri);
       const metadataUri = await uploadJsonToIPFS(metadataJson);
 
-      // ---- 2. Deploy token ----
+      // ---- 2. Token deploy (TWO signing transactions) ----
       const client = await ensureClient();
       const initialSupply = Math.floor(supplyNum * Math.pow(10, decimalsNum));
 
-      setStep("signing-token");
-      setStatus(STEP_LABELS["signing-token"]);
+      setStep("signing-token-1");
+      setStatus(STEP_LABELS["signing-token-1"]);
 
-      const { mint: mintAddress, signatures: tokenSignatures } = await client.deployToken(
+      const deployResult = await client.deployToken(
         tokenName,
         tokenSymbol,
         decimalsNum,
@@ -309,16 +317,30 @@ const DeployTokenPage: React.FC = () => {
         selectedNetwork,
         {
           tokenStandard: selectedTokenStandard,
-          onProgress: (p) => setStatus(p.message),
+          onProgress: (p) => {
+            // Map client progress → UI step/status.
+            if (p.step === "preparing") {
+              setStatus(p.message);
+            } else if (p.step === "signing-mint") {
+              setStep("signing-token-1");
+              setStatus(p.message);
+            } else if (p.step === "signing-metadata") {
+              setStep("signing-token-2");
+              setStatus(p.message);
+            } else if (p.step === "verifying") {
+              setStep("verifying");
+              setStatus(p.message);
+            }
+          },
         }
       );
 
-      const mintStr = mintAddress.toString();
-      const tokenInfoStr = client.getTokenInfoAddress(mintAddress).toString();
+      const mintStr = deployResult.mint.toString();
+      const tokenInfoStr = client.getTokenInfoAddress(deployResult.mint).toString();
 
-      // Remember the mint immediately so a pool failure can be retried.
+      // Remember the mint immediately so a failure in pool creation can be retried.
       pending = {
-        mint: mintAddress,
+        mint: deployResult.mint,
         name: tokenName,
         symbol: tokenSymbol,
         decimals: decimalsNum,
@@ -328,10 +350,13 @@ const DeployTokenPage: React.FC = () => {
         logoGateway: logoUri ? ipfsToGateway(logoUri) : null,
         tokenLiquidity: initTokenAmt,
         solLiquidity: initSolAmt,
+        mintSignature: deployResult.mintSignature,
+        metadataSignature: deployResult.metadataSignature,
+        needsMetadataRetry: false,
       };
       setPendingMint(pending);
 
-      // ---- 3. Create pool ----
+      // ---- 3. Create pool (THIRD signing transaction) ----
       setStep("signing-pool");
       setStatus(STEP_LABELS["signing-pool"]);
 
@@ -339,7 +364,7 @@ const DeployTokenPage: React.FC = () => {
       const rawSolLiquidity = Math.floor(initSolAmt * 1e9);
 
       const { pool, signatures: poolSignatures } = await client.createPoolWithLiquidity(
-        mintAddress,
+        deployResult.mint,
         WSOL_MINT,
         DEFAULT_POOL_FEE_BPS,
         rawTokenLiquidity,
@@ -388,7 +413,8 @@ const DeployTokenPage: React.FC = () => {
           circulatingSupply: initialSupply.toString(),
           metadataAddress: tokenInfoStr,
           metadataUri,
-          metadataSignature: tokenSignatures[tokenSignatures.length - 1] ?? "",
+          metadataSignature: deployResult.metadataSignature,
+          mintSignature: deployResult.mintSignature,
           poolAddress,
           network: selectedNetwork,
           standard: selectedTokenStandard,
@@ -402,7 +428,9 @@ const DeployTokenPage: React.FC = () => {
         mint: mintStr,
         tokenInfo: tokenInfoStr,
         metadataUri,
-        metadataSignatures: tokenSignatures,
+        mintSignature: deployResult.mintSignature,
+        metadataSignature: deployResult.metadataSignature,
+        allTokenSignatures: deployResult.signatures,
         poolAddress,
         poolSignatures,
         name: tokenName,
@@ -429,7 +457,8 @@ const DeployTokenPage: React.FC = () => {
           `MINT: ${mintStr}\n` +
           `TOKEN INFO: ${tokenInfoStr}\n` +
           `METADATA URI: ${metadataUri}\n` +
-          `METADATA TXS: ${tokenSignatures.join(", ")}\n` +
+          `TX 1 (MINT): ${deployResult.mintSignature}\n` +
+          `TX 2 (METADATA + REVOKE): ${deployResult.metadataSignature}\n` +
           `POOL: ${poolAddress}\n` +
           `POOL TXS: ${poolSignatures.join(", ")}\n` +
           `INITIAL LIQUIDITY: ${initTokenAmt.toLocaleString()} ${tokenSymbol} + ${initSolAmt} SOL\n` +
@@ -457,12 +486,16 @@ const DeployTokenPage: React.FC = () => {
       const message = e?.message || String(e);
 
       if (pending) {
-        // Token deploy succeeded, pool creation failed. Keep the mint visible
-        // so the user can retry the pool step without re-deploying.
         setErrorStatus(
-          `TOKEN DEPLOYED (mint: ${pending.mint.toBase58()}) BUT POOL CREATION FAILED: ${message}\n` +
-            `Use "RETRY POOL CREATION" below.`
+          `TOKEN MINT CREATED (mint: ${pending.mint.toBase58()}) BUT A LATER STEP FAILED:\n` +
+            `${message}\n\n` +
+            `Use "RETRY POOL CREATION" or "RETRY METADATA + REVOKE" below.`
         );
+        // Mark whether metadata retry is needed based on whether metadataSignature exists.
+        setPendingMint({
+          ...pending,
+          needsMetadataRetry: !pending.metadataSignature,
+        });
       } else {
         setErrorStatus(message);
       }
@@ -472,6 +505,47 @@ const DeployTokenPage: React.FC = () => {
     }
   };
 
+  /**
+   * Retries the metadata + revoke transaction (TX 2) using the standalone
+   * attachMetadata() method. Only usable when the mint was created but TX 2
+   * failed.
+   */
+  const handleRetryMetadata = async () => {
+    if (!pendingMint || isDeploying) return;
+    setIsDeploying(true);
+    try {
+      const client = await ensureClient();
+      setStep("signing-token-2");
+      setStatus("RETRYING TX 2 — METADATA + REVOKE AUTHORITIES...");
+
+      const sig = await client.attachMetadata(
+        pendingMint.mint,
+        pendingMint.name,
+        pendingMint.symbol,
+        pendingMint.metadataUri,
+        selectedNetwork,
+        {
+          onProgress: (p) => setStatus(p.message),
+        }
+      );
+
+      setPendingMint({
+        ...pendingMint,
+        metadataSignature: sig,
+        needsMetadataRetry: false,
+      });
+      setStatus(`✓ METADATA + REVOKE RETRIED SUCCESSFULLY\nTX 2: ${sig}`);
+      setStep("idle");
+    } catch (e: any) {
+      setErrorStatus(`METADATA/REVOKE RETRY FAILED: ${e?.message || String(e)}`);
+    } finally {
+      setIsDeploying(false);
+    }
+  };
+
+  /**
+   * Retries only the pool-creation transaction (TX 3).
+   */
   const handleRetryPool = async () => {
     if (!pendingMint || isDeploying) return;
     setIsDeploying(true);
@@ -532,7 +606,11 @@ const DeployTokenPage: React.FC = () => {
         mint: pendingMint.mint.toBase58(),
         tokenInfo: client.getTokenInfoAddress(pendingMint.mint).toString(),
         metadataUri: pendingMint.metadataUri,
-        metadataSignatures: [],
+        mintSignature: pendingMint.mintSignature,
+        metadataSignature: pendingMint.metadataSignature,
+        allTokenSignatures: [pendingMint.mintSignature, pendingMint.metadataSignature].filter(
+          Boolean
+        ),
         poolAddress,
         poolSignatures,
         name: pendingMint.name,
@@ -553,7 +631,9 @@ const DeployTokenPage: React.FC = () => {
       setLastDeployment(deployment);
       setPendingMint(null);
       setStep("done");
-      setStatus(`✓ POOL CREATED SUCCESSFULLY\n\nPOOL: ${poolAddress}\nPOOL TXS: ${poolSignatures.join(", ")}`);
+      setStatus(
+        `✓ POOL CREATED SUCCESSFULLY\n\nPOOL: ${poolAddress}\nPOOL TXS: ${poolSignatures.join(", ")}`
+      );
     } catch (e: any) {
       setErrorStatus(`POOL CREATION RETRY FAILED: ${e?.message || String(e)}`);
     } finally {
@@ -575,7 +655,6 @@ const DeployTokenPage: React.FC = () => {
         break;
     }
     setTokenSupply(supply);
-    // Keep liquidity consistent with the chosen supply if it was empty.
     if (!initialTokenLiquidity) setInitialTokenLiquidity(Math.floor(supply * 0.8));
     if (!initialSolLiquidity) setInitialSolLiquidity(1);
   };
@@ -698,7 +777,7 @@ const DeployTokenPage: React.FC = () => {
                   <div className="form-group">
                     <label className="form-label">MINT / FREEZE AUTHORITY</label>
                     <div className="form-input" role="status">
-                      REVOKED IN THE DEPLOY TRANSACTION (VERIFIED ON-CHAIN)
+                      REVOKED IN TX 2 OF 3 (VERIFIED ON-CHAIN)
                     </div>
                   </div>
                 </div>
@@ -841,7 +920,6 @@ const DeployTokenPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* LIQUIDITY SECTION — previously missing */}
               <div className="liquidity-section">
                 <div className="info-section-header">INITIAL POOL LIQUIDITY</div>
                 <div className="token-details-grid">
@@ -894,12 +972,15 @@ const DeployTokenPage: React.FC = () => {
                 >
                   {isBusy ? "DEPLOYING..." : "DEPLOY TOKEN + CREATE POOL"}
                 </button>
-                {pendingMint && !isBusy && (
-                  <button
-                    className="action-btn retry-btn"
-                    onClick={handleRetryPool}
-                  >
-                    RETRY POOL CREATION FOR {pendingMint.mint.toBase58().slice(0, 8)}...
+                {pendingMint && pendingMint.needsMetadataRetry && !isBusy && (
+                  <button className="action-btn retry-btn" onClick={handleRetryMetadata}>
+                    RETRY METADATA + REVOKE (TX 2)
+                  </button>
+                )}
+                {pendingMint && !pendingMint.needsMetadataRetry && !isBusy && (
+                  <button className="action-btn retry-btn" onClick={handleRetryPool}>
+                    RETRY POOL CREATION (TX 3) FOR{" "}
+                    {pendingMint.mint.toBase58().slice(0, 8)}...
                   </button>
                 )}
               </div>
@@ -969,9 +1050,13 @@ const DeployTokenPage: React.FC = () => {
                       <span className="info-value mono">{lastDeployment.metadataUri}</span>
                     </div>
                     <div className="info-row">
-                      <span className="info-label">METADATA TXS</span>
+                      <span className="info-label">TX 1 (MINT)</span>
+                      <span className="info-value mono">{lastDeployment.mintSignature || "—"}</span>
+                    </div>
+                    <div className="info-row">
+                      <span className="info-label">TX 2 (METADATA + REVOKE)</span>
                       <span className="info-value mono">
-                        {lastDeployment.metadataSignatures.join(", ") || "—"}
+                        {lastDeployment.metadataSignature || "—"}
                       </span>
                     </div>
                     <div className="info-row">
@@ -1016,7 +1101,6 @@ const DeployTokenPage: React.FC = () => {
         .deploy-token-full-width { position: relative; width: 100%; min-height: 100vh; background: linear-gradient(135deg, #0f1419 0%, #151d28 100%); padding: 0; margin: 0; }
         .main-card { width: 100%; background: rgba(12, 17, 26, 0.95); border-radius: 0; border: none; min-height: 100vh; }
 
-        /* ---- LOADER OVERLAY ---- */
         .deploy-loader-overlay {
           position: fixed; inset: 0; z-index: 1000;
           background: rgba(6, 9, 14, 0.82);
@@ -1038,7 +1122,6 @@ const DeployTokenPage: React.FC = () => {
         .deploy-loader-step { font-size: 13px; font-weight: 700; color: #6c9bd2; letter-spacing: 1px; text-align: center; }
         .deploy-loader-message { font-size: 11px; color: #8e9bae; text-align: center; word-break: break-word; max-height: 120px; overflow-y: auto; }
 
-        /* ---- DESKTOP: 40/60 two-column, equal height ---- */
         .two-columns-container { display: grid; grid-template-columns: 40% 60%; gap: 0; width: 100%; align-items: stretch; min-height: 100vh; }
         .left-info-column { display: flex; flex-direction: column; padding: 30px 20px; background: rgba(12, 17, 26, 0.8); border-right: 1px solid #232a36; min-height: 100vh; height: 100%; overflow-y: auto; }
 
@@ -1126,7 +1209,6 @@ const DeployTokenPage: React.FC = () => {
         .action-buttons-section .action-btn { margin-bottom: 0; }
         .upload-placeholder { font-size: 13px; font-weight: 600; color: #8e9bae; letter-spacing: 1px; padding: 20px; }
 
-        /* ---- MOBILE (≤ 1024px): single column, preview column hidden ---- */
         @media (max-width: 1024px) {
           .two-columns-container { display: block; min-height: auto; }
           .left-info-column { display: none; }
