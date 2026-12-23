@@ -165,7 +165,7 @@ export class MaxDexClient {
     throw new Error('Address is not owned by an SPL token program');
   }
 
-  // ---- shared: sign + send with finalized blockhash + retry ----
+  // ---- shared: sign + send with confirmed blockhash + retry ----
 
   private async signAndSendWithRetry(
     tx: Transaction,
@@ -175,18 +175,18 @@ export class MaxDexClient {
     const authority = this.provider.wallet.publicKey;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const { blockhash, lastValidBlockHeight } =
-        await this.connection.getLatestBlockhash('finalized');
+        await this.connection.getLatestBlockhash('confirmed');
       tx.recentBlockhash = blockhash;
       tx.feePayer = authority;
 
       for (const s of extraSigners) tx.partialSign(s);
       const signed = await this.provider.wallet.signTransaction(tx);
+      let signature: string | undefined;
 
       try {
-        const raw = signed.serialize();
-        const signature = await this.connection.sendRawTransaction(raw, {
-          skipPreflight: attempt > 0,
-          preflightCommitment: 'finalized',
+        signature = await this.connection.sendRawTransaction(signed.serialize(), {
+          skipPreflight: false,
+          preflightCommitment: 'confirmed',
           maxRetries: 2,
         });
         await this.connection.confirmTransaction(
@@ -201,6 +201,14 @@ export class MaxDexClient {
           msg.includes('Blockhash not found') ||
           msg.includes('BlockhashNotFound') ||
           msg.includes('block height exceeded');
+        if (isBlockhashError && signature) {
+          const status = (await this.connection.getSignatureStatuses([signature])).value[0];
+          if (status?.confirmationStatus === 'confirmed' || status?.confirmationStatus === 'finalized') {
+            this.lastTx = signature;
+            return signature;
+          }
+          if (status?.err) throw new Error(`Transaction failed: ${JSON.stringify(status.err)}`);
+        }
         if (isBlockhashError && attempt < maxAttempts - 1) {
           console.warn(`[send] blockhash expired, retrying (${attempt + 1}/${maxAttempts})`);
           continue;
@@ -314,14 +322,25 @@ export class MaxDexClient {
     network: string = 'devnet'
   ): Promise<string> {
     const tx = await this.fetchMetadataTransaction(mint, name, symbol, uri, network);
+    const latest = await this.connection.getLatestBlockhash('confirmed');
+    if (tx instanceof Transaction) {
+      tx.recentBlockhash = latest.blockhash;
+      tx.lastValidBlockHeight = latest.lastValidBlockHeight;
+      tx.feePayer = this.provider.wallet.publicKey;
+    } else {
+      tx.message.recentBlockhash = latest.blockhash;
+    }
+
     const signed = await this.provider.wallet.signTransaction(tx);
-    const raw = signed.serialize();
-    const signature = await this.connection.sendRawTransaction(raw, {
+    const signature = await this.connection.sendRawTransaction(signed.serialize(), {
       skipPreflight: false,
-      preflightCommitment: 'finalized',
+      preflightCommitment: 'confirmed',
       maxRetries: 2,
     });
-    await this.connection.confirmTransaction(signature, 'confirmed');
+    await this.connection.confirmTransaction(
+      { signature, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight },
+      'confirmed'
+    );
     this.lastTx = signature;
     return signature;
   }
