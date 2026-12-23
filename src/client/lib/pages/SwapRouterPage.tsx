@@ -187,6 +187,7 @@ const SwapRouterPage: React.FC = () => {
                 min="0"
                 step="any"
               />
+              {direction === 'sell' && <span className="sell-limit-note">10% of holdings per 24-hour window. The available amount is checked before submission.</span>}
             </div>
 
             <button
@@ -251,6 +252,7 @@ const SwapRouterPage: React.FC = () => {
           letter-spacing: 1px;
         }
         .form-group { display: flex; flex-direction: column; gap: 8px; }
+        .sell-limit-note { color: #e6b85c; font-size: 11px; line-height: 1.45; }
         .form-label {
           font-size: 11px;
           font-weight: 700;

@@ -48,6 +48,7 @@ const TokenInfo: React.FC = () => {
   const [isSwapping, setIsSwapping] = useState(false);
   const [solBalance, setSolBalance] = useState<number | null>(null);
   const [tokenBalance, setTokenBalance] = useState<number | null>(null);
+  const [maxSellBalance, setMaxSellBalance] = useState<number>(0);
   const [loadingBalance, setLoadingBalance] = useState(false);
 
   const tokenMints = useMemo(
@@ -257,6 +258,7 @@ const TokenInfo: React.FC = () => {
     if (!wallet || !dexClient || !selectedTokenForDetails) {
       setSolBalance(null);
       setTokenBalance(null);
+      setMaxSellBalance(0);
       return;
     }
     setLoadingBalance(true);
@@ -271,7 +273,9 @@ const TokenInfo: React.FC = () => {
       // SPL token balance
       const tokenPubkey = new PublicKey(selectedTokenForDetails);
       const tokBal = await dexClient.getTokenBalance(tokenPubkey, userPubkey);
+      const maxSell = await dexClient.getMaxSellAmount(tokenPubkey, userPubkey);
       setTokenBalance(Number(tokBal) / Math.pow(10, tokenDecimals));
+      setMaxSellBalance(Number(maxSell) / Math.pow(10, tokenDecimals));
     } catch (e) {
       console.error('Failed to load balances:', e);
     } finally {
@@ -389,7 +393,7 @@ const TokenInfo: React.FC = () => {
     return n.toFixed(2);
   };
 
-  const maxAmount = swapDirection === 'buy' ? solBalance ?? 0 : tokenBalance ?? 0;
+  const maxAmount = swapDirection === 'buy' ? solBalance ?? 0 : maxSellBalance;
 
   const tokenSymbol = selectedToken?.symbol || '';
   const quoteSymbol = 'USDT';
@@ -450,6 +454,10 @@ const TokenInfo: React.FC = () => {
             {swapDirection === 'buy' ? 'SOL' : tokenSymbol}
           </span>
         </div>
+
+        {swapDirection === 'sell' && (
+          <div className="sell-limit-note">10% of your holdings per 24-hour window. Available to sell now: {maxSellBalance.toLocaleString(undefined, { maximumFractionDigits: tokenDecimals })} {tokenSymbol}.</div>
+        )}
 
         {wallet && (
           <div className="balance-under-input">
@@ -998,6 +1006,7 @@ const TokenInfo: React.FC = () => {
         }
 
         .balance-under-input { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        .sell-limit-note { margin-top: 8px; color: #e6b85c; font-size: 11px; line-height: 1.45; }
         .balance-text { font-size: 11px; color: #8e9bae; font-variant-numeric: tabular-nums; }
         .max-btn { padding: 3px 8px; background: rgba(108, 155, 210, 0.15); border: 1px solid #6c9bd2; border-radius: 4px; color: #6c9bd2; font-size: 10px; font-weight: 700; cursor: pointer; letter-spacing: 0.5px; }
         .max-btn:hover:not(:disabled) { background: rgba(108, 155, 210, 0.3); }

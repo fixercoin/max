@@ -272,6 +272,10 @@ export class MaxDexClient {
 
     const tx = new Transaction().add(...instructions);
     await this.signAndSendWithRetry(tx, [mintKeypair]);
+    const mintAccount = await getMint(this.connection, mintKeypair.publicKey, 'confirmed', TOKEN_2022_PROGRAM_ID);
+    if (mintAccount.mintAuthority !== null || mintAccount.freezeAuthority !== null) {
+      throw new Error('Token authorities were not revoked after deployment');
+    }
     return mintKeypair.publicKey;
   }
 
@@ -707,10 +711,42 @@ export class MaxDexClient {
     const poolAccount = await this.program.account.pool.fetch(pool) as any;
     const aToB = tokenIn.equals(poolAccount.mintA);
 
-    const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
+    const allAccounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
+    const {
+      tokenProgramA,
+      tokenProgramB,
+      pool: poolAddress,
+      poolAuthority,
+      mintA,
+      mintB,
+      vaultA,
+      vaultB,
+      userTokenA,
+      userTokenB,
+      tokenMint,
+      sellLedger,
+      associatedTokenProgram,
+      systemProgram,
+    } = allAccounts;
     const ix = await this.program.methods
       .swap(new anchor.BN(amountIn), new anchor.BN(minAmountOut), aToB)
-      .accounts({ user: userPublicKey, ...accounts } as any)
+      .accounts({
+        user: userPublicKey,
+        tokenProgramA,
+        tokenProgramB,
+        pool: poolAddress,
+        poolAuthority,
+        mintA,
+        mintB,
+        vaultA,
+        vaultB,
+        userTokenA,
+        userTokenB,
+        tokenMint,
+        sellLedger,
+        associatedTokenProgram,
+        systemProgram,
+      } as any)
       .remainingAccounts(await this.buildPoolRemainingAccounts(pool, poolAccount.mintA, poolAccount.mintB, userPublicKey))
       .instruction();
 
@@ -867,6 +903,32 @@ export class MaxDexClient {
     return ata;
   }
 
+  async getMaxSellAmount(mint: PublicKey, owner: PublicKey): Promise<bigint> {
+    const tokenProgram = await this.getTokenProgramId(mint);
+    const tokenAccount = getAssociatedTokenAddressSync(mint, owner, false, tokenProgram, ASSOCIATED_TOKEN_PROGRAM_ID);
+    const tokenAccountInfo = await this.connection.getAccountInfo(tokenAccount);
+    const balance = tokenAccountInfo
+      ? BigInt((await getAccount(this.connection, tokenAccount, 'confirmed', tokenProgram)).amount.toString())
+      : BigInt(0);
+    const ledger = await this.program.account.sellLedger.fetchNullable(getSellLedgerAddress(mint, owner)) as any;
+    const currentSlot = await this.connection.getSlot('confirmed');
+    const currentTime = await this.connection.getBlockTime(currentSlot);
+    const currentHour = Math.floor((currentTime ?? Date.now() / 1000) / 3600);
+    let soldInWindow = BigInt(0);
+
+    if (ledger) {
+      ledger.hours.forEach((hour: any, index: number) => {
+        if (Number(hour.toString()) > currentHour - 24) {
+          soldInWindow += BigInt(ledger.sold[index].toString());
+        }
+      });
+    }
+
+    const holdings = balance + soldInWindow;
+    const allowance = holdings / BigInt(10) - soldInWindow;
+    return allowance > BigInt(0) ? allowance : BigInt(0);
+  }
+
   async validateSwapPossibility(
     pool: PublicKey,
     tokenIn: PublicKey,
@@ -886,6 +948,18 @@ export class MaxDexClient {
 
       const userBalance = await this.getTokenBalance(tokenIn, userPublicKey);
       if (userBalance < amountIn) return { valid: false, error: `Insufficient balance. Have: ${userBalance}, Need: ${amountIn}` };
+
+      if (!tokenIn.equals(NATIVE_MINT)) {
+        const maxSell = await this.getMaxSellAmount(tokenIn, userPublicKey);
+        if (BigInt(amountIn) > maxSell) {
+          const mintAccount = await getMint(this.connection, tokenIn, 'confirmed', await this.getTokenProgramId(tokenIn));
+          const maxSellDisplay = Number(maxSell) / Math.pow(10, mintAccount.decimals);
+          return {
+            valid: false,
+            error: `Sell limit exceeded. Maximum available in the current 24-hour window: ${maxSellDisplay.toLocaleString(undefined, { maximumFractionDigits: mintAccount.decimals })}`,
+          };
+        }
+      }
 
       return { valid: true };
     } catch (e: any) {
