@@ -1,6 +1,16 @@
 import * as anchor from "@coral-xyz/anchor";
 import { Program } from "@coral-xyz/anchor";
-import { PublicKey, Keypair, Connection, SystemProgram, Transaction, VersionedTransaction, TransactionInstruction, TransactionMessage, AccountMeta } from "@solana/web3.js";
+import {
+  PublicKey,
+  Keypair,
+  Connection,
+  SystemProgram,
+  Transaction,
+  VersionedTransaction,
+  TransactionInstruction,
+  TransactionMessage,
+  AccountMeta,
+} from "@solana/web3.js";
 import bs58 from "bs58";
 import {
   TOKEN_PROGRAM_ID,
@@ -15,7 +25,7 @@ import {
   createAssociatedTokenAccountInstruction,
   createSyncNativeInstruction,
 } from "@solana/spl-token";
-import idl from '../../idl.json';
+import idl from "../../idl.json";
 
 export const DEX_PROGRAM_ID = new PublicKey("6HhiSs8K89yZDTQ5QcQ8mgb5PmP3HyHj34vTkRaBPuPx");
 export const WSOL_MINT = NATIVE_MINT;
@@ -32,7 +42,26 @@ const SEED_SELL_WINDOW = Buffer.from("sell_window");
 const SEED_SELL_LEDGER = Buffer.from("sell_ledger");
 const SEED_EXTRA_ACCOUNT_METAS = Buffer.from("extra-account-metas");
 
-const ATTACH_METADATA_ENDPOINT = '/api/attach-metadata';
+const ATTACH_METADATA_ENDPOINT = "/api/attach-metadata";
+
+/** Solana packet size limit — a serialized legacy tx must fit in this. */
+const MAX_TX_BYTES = 1232;
+
+export type TokenStandard = "spl" | "spl2022";
+
+export interface DeployTokenProgress {
+  step: "preparing" | "signing-mint" | "signing-revoke";
+  message: string;
+}
+
+export interface DeployTokenOptions {
+  tokenStandard?: TokenStandard;
+  onProgress?: (p: DeployTokenProgress) => void;
+}
+
+export interface CreatePoolOptions {
+  onProgress?: (message: string) => void;
+}
 
 export function sortMints(a: PublicKey, b: PublicKey): [PublicKey, PublicKey] {
   return Buffer.compare(a.toBuffer(), b.toBuffer()) < 0 ? [a, b] : [b, a];
@@ -71,10 +100,22 @@ export function getSellLedgerAddress(mint: PublicKey, owner: PublicKey): PublicK
   return PublicKey.findProgramAddressSync([SEED_SELL_LEDGER, mint.toBuffer(), owner.toBuffer()], DEX_PROGRAM_ID)[0];
 }
 
+function txByteLength(tx: Transaction): number {
+  try {
+    return tx.serialize({ requireAllSignatures: false, verifySignatures: false }).length;
+  } catch {
+    return Number.MAX_SAFE_INTEGER;
+  }
+}
+
+function tokenProgramFor(standard: TokenStandard): PublicKey {
+  return standard === "spl2022" ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
+}
+
 export class MaxDexClient {
   program: any;
   provider: anchor.AnchorProvider;
-  private lastTx: string = '';
+  private lastTx: string = "";
   connection: Connection;
 
   constructor(connection: Connection, wallet: any) {
@@ -82,41 +123,33 @@ export class MaxDexClient {
 
     const walletForProvider = this.normalizeWallet(wallet);
 
-    if (!walletForProvider.signTransaction) {
-      console.warn('Wallet missing signTransaction method - adding async wrapper');
-      walletForProvider.signTransaction = async (tx: any) => {
-        if (wallet.signTransaction) return wallet.signTransaction(tx);
-        throw new Error('Wallet does not support signTransaction');
-      };
-    }
-
     this.provider = new anchor.AnchorProvider(connection, walletForProvider, {
-      commitment: 'confirmed'
+      commitment: "confirmed",
     });
     anchor.setProvider(this.provider);
     this.program = new Program(idl as any, this.provider);
   }
 
   private normalizeWallet(wallet: any): any {
-    if (!wallet) throw new Error('Wallet is required');
+    if (!wallet) throw new Error("Wallet is required");
 
     const rawKey = wallet.publicKey ?? wallet.provider?.publicKey;
-    if (!rawKey) throw new Error('Wallet public key is missing');
+    if (!rawKey) throw new Error("Wallet public key is missing");
     const publicKey = new PublicKey(rawKey.toString());
     const signer = wallet.provider?.signTransaction ? wallet.provider : wallet;
 
     const signTransaction = async (tx: any) => {
       const result = await signer.signTransaction(tx);
-      if (result && typeof result.serialize === 'function') return result;
+      if (result && typeof result.serialize === "function") return result;
       if (result?.signedTransaction) {
-        const bytes = Buffer.from(result.signedTransaction, 'base64');
-        return 'version' in tx ? VersionedTransaction.deserialize(bytes) : Transaction.from(bytes);
+        const bytes = Buffer.from(result.signedTransaction, "base64");
+        return "version" in tx ? VersionedTransaction.deserialize(bytes) : Transaction.from(bytes);
       }
-      if (result?.signature && typeof tx.addSignature === 'function') {
+      if (result?.signature && typeof tx.addSignature === "function") {
         tx.addSignature(publicKey, Buffer.from(bs58.decode(result.signature)));
         return tx;
       }
-      throw new Error('Wallet did not return a signed transaction');
+      throw new Error("Wallet did not return a signed transaction");
     };
 
     return {
@@ -134,48 +167,23 @@ export class MaxDexClient {
     return this.connection;
   }
 
-  private async confirmTx(txHash: string): Promise<void> {
-    try {
-      await Promise.race([
-        this.connection.confirmTransaction(txHash, 'confirmed'),
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Confirmation timeout')), 30000)
-        )
-      ]);
-    } catch (e) {
-      console.warn('Transaction confirmation timeout, but may still succeed:', txHash);
-    }
-  }
-
-  private async executeRpcWithTimeout(
-    promise: Promise<string>,
-    timeoutMs: number = 60000
-  ): Promise<string> {
-    return Promise.race([
-      promise,
-      new Promise<string>((_, reject) =>
-        setTimeout(() => reject(new Error('RPC call timeout - network may be slow')), timeoutMs)
-      )
-    ]);
-  }
-
   private async getTokenProgramId(mint: PublicKey): Promise<PublicKey> {
     const info = await this.connection.getAccountInfo(mint);
-    if (!info) throw new Error('Token mint does not exist');
+    if (!info) throw new Error("Token mint does not exist");
     if (info.owner.equals(TOKEN_2022_PROGRAM_ID)) return TOKEN_2022_PROGRAM_ID;
     if (info.owner.equals(TOKEN_PROGRAM_ID)) return TOKEN_PROGRAM_ID;
-    throw new Error('Address is not owned by an SPL token program');
+    throw new Error("Address is not owned by an SPL token program");
   }
 
   // ---- shared: sign + send with confirmed blockhash + retry ----
 
   private async getTransactionErrorMessage(error: any): Promise<string> {
     const message = error?.message || String(error);
-    if (typeof error?.getLogs !== 'function') return message;
+    if (typeof error?.getLogs !== "function") return message;
 
     try {
       const logs = await error.getLogs(this.connection);
-      return logs.length ? `${message}\nLogs:\n${logs.join('\n')}` : message;
+      return logs.length ? `${message}\nLogs:\n${logs.join("\n")}` : message;
     } catch {
       return message;
     }
@@ -187,9 +195,19 @@ export class MaxDexClient {
     maxAttempts: number = 5
   ): Promise<string> {
     const authority = this.provider.wallet.publicKey;
+
+    // Guard against the 1232-byte packet limit before we ever ask the wallet.
+    const approxLen = txByteLength(tx);
+    if (approxLen > MAX_TX_BYTES) {
+      throw new Error(
+        `Transaction too large (${approxLen} bytes, limit ${MAX_TX_BYTES}). ` +
+          `Split the instructions across multiple transactions.`
+      );
+    }
+
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const { blockhash, lastValidBlockHeight } =
-        await this.connection.getLatestBlockhash('confirmed');
+        await this.connection.getLatestBlockhash("confirmed");
       tx.recentBlockhash = blockhash;
       tx.feePayer = authority;
 
@@ -200,26 +218,34 @@ export class MaxDexClient {
       try {
         signature = await this.connection.sendRawTransaction(signed.serialize(), {
           skipPreflight: false,
-          preflightCommitment: 'confirmed',
+          preflightCommitment: "confirmed",
           maxRetries: 2,
         });
         const confirmation = await this.connection.confirmTransaction(
           { signature, blockhash, lastValidBlockHeight },
-          'confirmed'
+          "confirmed"
         );
-        if (confirmation.value.err) throw new Error(`Transaction failed: ${JSON.stringify(confirmation.value.err)}`);
+        if (confirmation.value.err) {
+          throw new Error(`Transaction failed: ${JSON.stringify(confirmation.value.err)}`);
+        }
         this.lastTx = signature;
         return signature;
       } catch (e: any) {
         const msg = await this.getTransactionErrorMessage(e);
         const isBlockhashError =
-          msg.includes('Blockhash not found') ||
-          msg.includes('BlockhashNotFound') ||
-          msg.includes('block height exceeded');
+          msg.includes("Blockhash not found") ||
+          msg.includes("BlockhashNotFound") ||
+          msg.includes("block height exceeded");
+
         if (isBlockhashError && signature) {
           const status = (await this.connection.getSignatureStatuses([signature])).value[0];
-          if (status?.err) throw new Error(`Transaction failed: ${JSON.stringify(status.err)}`);
-          if (status?.confirmationStatus === 'confirmed' || status?.confirmationStatus === 'finalized') {
+          if (status?.err) {
+            throw new Error(`Transaction failed: ${JSON.stringify(status.err)}`);
+          }
+          if (
+            status?.confirmationStatus === "confirmed" ||
+            status?.confirmationStatus === "finalized"
+          ) {
             this.lastTx = signature;
             return signature;
           }
@@ -228,30 +254,82 @@ export class MaxDexClient {
           console.warn(`[send] blockhash expired, retrying (${attempt + 1}/${maxAttempts})`);
           continue;
         }
-        if (msg.includes('insufficient funds')) {
-          throw new Error('Insufficient SOL for transaction fees and account creation');
+        if (msg.includes("insufficient funds")) {
+          throw new Error("Insufficient SOL for transaction fees and account creation");
         }
         throw new Error(msg);
       }
     }
-    throw new Error('Transaction failed: blockhash kept expiring during signing');
+    throw new Error("Transaction failed: blockhash kept expiring during signing");
+  }
+
+  /**
+   * Sends a list of instructions, automatically splitting into multiple
+   * transactions if they don't fit in a single packet. Returns all signatures.
+   */
+  private async sendInstructions(
+    instructions: TransactionInstruction[],
+    extraSigners: Keypair[] = [],
+    onProgress?: (message: string) => void
+  ): Promise<string[]> {
+    const chunks: TransactionInstruction[][] = [];
+    let current: TransactionInstruction[] = [];
+
+    for (const ix of instructions) {
+      const candidate = new Transaction().add(...current, ix);
+      // Reserve a small margin for signature + blockhash overhead that the
+      // wallet adds during signing.
+      if (current.length > 0 && txByteLength(candidate) > MAX_TX_BYTES - 64) {
+        chunks.push(current);
+        current = [ix];
+      } else {
+        current.push(ix);
+      }
+    }
+    if (current.length > 0) chunks.push(current);
+
+    const signatures: string[] = [];
+    for (let i = 0; i < chunks.length; i++) {
+      onProgress?.(`Signing transaction ${i + 1}/${chunks.length}...`);
+      const tx = new Transaction().add(...chunks[i]);
+      // Mint keypair only signs the tx that actually includes the mint.
+      const signersForChunk = extraSigners.filter((s) =>
+        chunks[i].some((ix) => ix.keys.some((k) => k.pubkey.equals(s.publicKey) && k.isSigner))
+      );
+      const sig = await this.signAndSendWithRetry(tx, signersForChunk);
+      signatures.push(sig);
+    }
+    return signatures;
   }
 
   // ---- deployToken ----
 
+  /**
+   * Deploys a token (mint + TokenInfo + treasury + metadata) and revokes both
+   * mint and freeze authority. Instructions are automatically split across
+   * multiple transactions if they exceed the 1232-byte packet limit.
+   */
   async deployToken(
     name: string,
     symbol: string,
     decimals: number,
     initialSupply: number,
     metadataUri: string,
-    network: string = 'devnet'
-  ): Promise<{ mint: PublicKey; signature: string }> {
+    network: string = "devnet",
+    options: DeployTokenOptions = {}
+  ): Promise<{ mint: PublicKey; signature: string; signatures: string[] }> {
+    const tokenStandard: TokenStandard = options.tokenStandard ?? "spl2022";
+    const tokenProgram = tokenProgramFor(tokenStandard);
+    const onProgress = options.onProgress;
+
     const authority = this.provider.wallet.publicKey;
     const mintKeypair = Keypair.generate();
     const configAddress = getConfigAddress();
 
-    const configInstruction = await this.connection.getAccountInfo(configAddress, 'confirmed')
+    onProgress?.({ step: "preparing", message: "Preparing token deployment..." });
+
+    const configInfo = await this.connection.getAccountInfo(configAddress, "confirmed");
+    const configInstruction = configInfo
       ? null
       : await this.program.methods
           .initializeConfig(0)
@@ -266,7 +344,7 @@ export class MaxDexClient {
       .deployToken(name, symbol, decimals, new anchor.BN(initialSupply))
       .accounts({
         authority,
-        tokenProgram: TOKEN_2022_PROGRAM_ID,
+        tokenProgram,
         mint: mintKeypair.publicKey,
         tokenInfo: getTokenInfoAddress(mintKeypair.publicKey),
         treasury: getTreasuryAddress(mintKeypair.publicKey),
@@ -274,7 +352,7 @@ export class MaxDexClient {
           mintKeypair.publicKey,
           getTreasuryAddress(mintKeypair.publicKey),
           true,
-          TOKEN_2022_PROGRAM_ID,
+          tokenProgram,
           ASSOCIATED_TOKEN_PROGRAM_ID
         ),
         extraAccountMetas: getExtraAccountMetasAddress(mintKeypair.publicKey),
@@ -283,38 +361,87 @@ export class MaxDexClient {
       } as any)
       .instruction();
 
-    const instructions = configInstruction
-      ? [configInstruction, deployInstruction]
-      : [deployInstruction];
+    const mintInstructions: TransactionInstruction[] = [];
+    if (configInstruction) mintInstructions.push(configInstruction);
+    mintInstructions.push(deployInstruction);
 
-    const metadataTx = await this.fetchMetadataTransaction(mintKeypair.publicKey, name, symbol, metadataUri, network);
-    const metadataInstructions = metadataTx instanceof Transaction
-      ? metadataTx.instructions
-      : TransactionMessage.decompile(metadataTx.message).instructions;
-    instructions.push(
-      ...metadataInstructions,
-      createSetAuthorityInstruction(mintKeypair.publicKey, authority, AuthorityType.MintTokens, null, [], TOKEN_2022_PROGRAM_ID),
-      createSetAuthorityInstruction(mintKeypair.publicKey, authority, AuthorityType.FreezeAccount, null, [], TOKEN_2022_PROGRAM_ID)
+    // Metadata instructions from the backend.
+    const metadataInstructions = await this.fetchMetadataInstructions(
+      mintKeypair.publicKey,
+      name,
+      symbol,
+      metadataUri,
+      network
+    );
+    mintInstructions.push(...metadataInstructions);
+
+    // Revoke instructions — kept separate so a size split puts them in their
+    // own transaction. The mint keypair still signs any tx that references it
+    // as a signer.
+    const revokeInstructions: TransactionInstruction[] = [
+      createSetAuthorityInstruction(
+        mintKeypair.publicKey,
+        authority,
+        AuthorityType.MintTokens,
+        null,
+        [],
+        tokenProgram
+      ),
+      createSetAuthorityInstruction(
+        mintKeypair.publicKey,
+        authority,
+        AuthorityType.FreezeAccount,
+        null,
+        [],
+        tokenProgram
+      ),
+    ];
+
+    const allInstructions = [...mintInstructions, ...revokeInstructions];
+
+    onProgress?.({ step: "signing-mint", message: "Waiting for wallet signature..." });
+    const signatures = await this.sendInstructions(
+      allInstructions,
+      [mintKeypair],
+      (msg) => onProgress?.({ step: "signing-mint", message: msg })
     );
 
-    const tx = new Transaction().add(...instructions);
-    const signature = await this.signAndSendWithRetry(tx, [mintKeypair]);
-    return { mint: mintKeypair.publicKey, signature };
+    // Verify authorities were actually revoked (best-effort; throws if not).
+    await this.verifyAuthoritiesRevoked(mintKeypair.publicKey, tokenProgram);
+
+    return {
+      mint: mintKeypair.publicKey,
+      signature: signatures[signatures.length - 1],
+      signatures,
+    };
   }
 
-  // ---- attachMetadata ----
+  private async verifyAuthoritiesRevoked(
+    mint: PublicKey,
+    tokenProgram: PublicKey
+  ): Promise<void> {
+    const mintAccount = await getMint(this.connection, mint, "confirmed", tokenProgram);
+    if (mintAccount.mintAuthority !== null || mintAccount.freezeAuthority !== null) {
+      throw new Error(
+        "Deployment succeeded but token authorities are still active. " +
+          "Call attachMetadata() to finish revoking them."
+      );
+    }
+  }
 
-  private async fetchMetadataTransaction(
+  // ---- metadata ----
+
+  private async fetchMetadataInstructions(
     mint: PublicKey,
     name: string,
     symbol: string,
     uri: string,
     network: string
-  ): Promise<Transaction | VersionedTransaction> {
+  ): Promise<TransactionInstruction[]> {
     const authority = this.provider.wallet.publicKey;
     const res = await fetch(ATTACH_METADATA_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         mint: mint.toBase58(),
         name,
@@ -331,110 +458,95 @@ export class MaxDexClient {
     }
 
     const { transaction } = await res.json();
-    if (!transaction) throw new Error('Backend did not return a transaction');
+    if (!transaction) throw new Error("Backend did not return a transaction");
 
-    const txBytes = Buffer.from(transaction, 'base64');
+    const txBytes = Buffer.from(transaction, "base64");
     try {
-      return VersionedTransaction.deserialize(txBytes);
+      const vtx = VersionedTransaction.deserialize(txBytes);
+      return TransactionMessage.decompile(vtx.message).instructions;
     } catch {
-      return Transaction.from(txBytes);
+      const tx = Transaction.from(txBytes);
+      return tx.instructions;
     }
   }
 
+  /**
+   * Standalone metadata attach + authority revocation. Useful when
+   * deployToken's bundled transaction had to be split and the revoke step
+   * needs to be retried, or for tokens deployed elsewhere.
+   */
   async attachMetadata(
     mint: PublicKey,
     name: string,
     symbol: string,
     uri: string,
-    network: string = 'devnet'
+    network: string = "devnet",
+    options: DeployTokenOptions = {}
   ): Promise<string> {
-    const tx = await this.fetchMetadataTransaction(mint, name, symbol, uri, network);
-    let signature: string | undefined;
-
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const latest = await this.connection.getLatestBlockhash('confirmed');
-      if (tx instanceof Transaction) {
-        tx.recentBlockhash = latest.blockhash;
-        tx.lastValidBlockHeight = latest.lastValidBlockHeight;
-        tx.feePayer = this.provider.wallet.publicKey;
-      } else {
-        tx.message.recentBlockhash = latest.blockhash;
-      }
-
-      const signed = await this.provider.wallet.signTransaction(tx);
-      try {
-        signature = await this.connection.sendRawTransaction(signed.serialize(), {
-          skipPreflight: false,
-          preflightCommitment: 'confirmed',
-          maxRetries: 2,
-        });
-        await this.connection.confirmTransaction(
-          { signature, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight },
-          'confirmed'
-        );
-        this.lastTx = signature;
-        break;
-      } catch (e: any) {
-        const message = await this.getTransactionErrorMessage(e);
-        const isBlockhashError =
-          message.includes('Blockhash not found') ||
-          message.includes('BlockhashNotFound') ||
-          message.includes('block height exceeded');
-
-        if (isBlockhashError && signature) {
-          const status = (await this.connection.getSignatureStatuses([signature])).value[0];
-          if (status?.confirmationStatus === 'confirmed' || status?.confirmationStatus === 'finalized') {
-            this.lastTx = signature;
-            break;
-          }
-          if (status?.err) throw new Error(`Transaction failed: ${JSON.stringify(status.err)}`);
-        }
-        if (!isBlockhashError || attempt === 4) throw new Error(message);
-        console.warn(`[send] metadata blockhash expired, retrying (${attempt + 1}/5)`);
-        signature = undefined;
-      }
-    }
-
-    if (!signature) throw new Error('Metadata transaction failed after blockhash retries');
-
+    const tokenProgram = await this.getTokenProgramId(mint);
     const authority = this.provider.wallet.publicKey;
-    let mintAccount = await getMint(this.connection, mint, 'confirmed', TOKEN_2022_PROGRAM_ID);
-    const remainingAuthorities = [mintAccount.mintAuthority, mintAccount.freezeAuthority].filter(Boolean);
-    if (remainingAuthorities.some((remainingAuthority) => remainingAuthority !== null && !remainingAuthority.equals(authority))) {
-      throw new Error('A token authority is still active and is not controlled by the connected wallet');
+
+    const metadataInstructions = await this.fetchMetadataInstructions(
+      mint,
+      name,
+      symbol,
+      uri,
+      network
+    );
+
+    let mintAccount = await getMint(this.connection, mint, "confirmed", tokenProgram);
+    const remainingAuthorities = [mintAccount.mintAuthority, mintAccount.freezeAuthority].filter(
+      Boolean
+    );
+    if (
+      remainingAuthorities.some(
+        (remainingAuthority) =>
+          remainingAuthority !== null && !remainingAuthority.equals(authority)
+      )
+    ) {
+      throw new Error(
+        "A token authority is still active and is not controlled by the connected wallet"
+      );
     }
 
     const revokeInstructions: TransactionInstruction[] = [];
     if (mintAccount.mintAuthority) {
-      revokeInstructions.push(createSetAuthorityInstruction(
-        mint,
-        authority,
-        AuthorityType.MintTokens,
-        null,
-        [],
-        TOKEN_2022_PROGRAM_ID
-      ));
+      revokeInstructions.push(
+        createSetAuthorityInstruction(
+          mint,
+          authority,
+          AuthorityType.MintTokens,
+          null,
+          [],
+          tokenProgram
+        )
+      );
     }
     if (mintAccount.freezeAuthority) {
-      revokeInstructions.push(createSetAuthorityInstruction(
-        mint,
-        authority,
-        AuthorityType.FreezeAccount,
-        null,
-        [],
-        TOKEN_2022_PROGRAM_ID
-      ));
+      revokeInstructions.push(
+        createSetAuthorityInstruction(
+          mint,
+          authority,
+          AuthorityType.FreezeAccount,
+          null,
+          [],
+          tokenProgram
+        )
+      );
     }
 
-    if (revokeInstructions.length > 0) {
-      await this.signAndSendWithRetry(new Transaction().add(...revokeInstructions));
-      mintAccount = await getMint(this.connection, mint, 'confirmed', TOKEN_2022_PROGRAM_ID);
-      if (mintAccount.mintAuthority !== null || mintAccount.freezeAuthority !== null) {
-        throw new Error('Token authorities remain active after the revocation transaction');
-      }
+    const signatures = await this.sendInstructions(
+      [...metadataInstructions, ...revokeInstructions],
+      [],
+      (msg) => options.onProgress?.({ step: "signing-mint", message: msg })
+    );
+
+    mintAccount = await getMint(this.connection, mint, "confirmed", tokenProgram);
+    if (mintAccount.mintAuthority !== null || mintAccount.freezeAuthority !== null) {
+      throw new Error("Token authorities remain active after the revocation transaction");
     }
 
-    return signature;
+    return signatures[signatures.length - 1] ?? "";
   }
 
   async getTokenInfo(mint: PublicKey): Promise<any> {
@@ -444,18 +556,26 @@ export class MaxDexClient {
   // ---- createPool ----
 
   async createPool(tokenA: PublicKey, tokenB: PublicKey, feeBps: number): Promise<PublicKey> {
-    if (!tokenA || !tokenB) throw new Error('Token addresses are required');
-    if (tokenA.toString() === tokenB.toString()) throw new Error('Cannot create pool with same token for both pairs');
-    if (!Number.isInteger(feeBps) || feeBps < 0 || feeBps > 10000) throw new Error('Fee must be an integer between 0 and 10000 basis points');
+    if (!tokenA || !tokenB) throw new Error("Token addresses are required");
+    if (tokenA.toString() === tokenB.toString()) {
+      throw new Error("Cannot create pool with same token for both pairs");
+    }
+    if (!Number.isInteger(feeBps) || feeBps < 0 || feeBps > 10000) {
+      throw new Error("Fee must be an integer between 0 and 10000 basis points");
+    }
 
     const tokenAValidation = await this.validateTokenExists(tokenA);
-    if (!tokenAValidation.exists) throw new Error(`Token A does not exist: ${tokenAValidation.error}`);
+    if (!tokenAValidation.exists) {
+      throw new Error(`Token A does not exist: ${tokenAValidation.error}`);
+    }
 
     const tokenBValidation = await this.validateTokenExists(tokenB);
-    if (!tokenBValidation.exists) throw new Error(`Token B does not exist: ${tokenBValidation.error}`);
+    if (!tokenBValidation.exists) {
+      throw new Error(`Token B does not exist: ${tokenBValidation.error}`);
+    }
 
     const exists = await this.poolExists(tokenA, tokenB);
-    if (exists) throw new Error('Pool for this token pair already exists');
+    if (exists) throw new Error("Pool for this token pair already exists");
 
     const [mintA, mintB] = sortMints(tokenA, tokenB);
     const pool = getPoolAddressFor(mintA, mintB);
@@ -505,9 +625,27 @@ export class MaxDexClient {
       vaultA: poolAccount.vaultA as PublicKey,
       vaultB: poolAccount.vaultB as PublicKey,
       lpMint,
-      userTokenA: getAssociatedTokenAddressSync(mintA, user, false, tokenProgramA, ASSOCIATED_TOKEN_PROGRAM_ID),
-      userTokenB: getAssociatedTokenAddressSync(mintB, user, false, tokenProgramB, ASSOCIATED_TOKEN_PROGRAM_ID),
-      userLp: getAssociatedTokenAddressSync(lpMint, user, false, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID),
+      userTokenA: getAssociatedTokenAddressSync(
+        mintA,
+        user,
+        false,
+        tokenProgramA,
+        ASSOCIATED_TOKEN_PROGRAM_ID
+      ),
+      userTokenB: getAssociatedTokenAddressSync(
+        mintB,
+        user,
+        false,
+        tokenProgramB,
+        ASSOCIATED_TOKEN_PROGRAM_ID
+      ),
+      userLp: getAssociatedTokenAddressSync(
+        lpMint,
+        user,
+        false,
+        TOKEN_PROGRAM_ID,
+        ASSOCIATED_TOKEN_PROGRAM_ID
+      ),
       tokenMint,
       sellLedger: getSellLedgerAddress(tokenMint, user),
       associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
@@ -572,8 +710,13 @@ export class MaxDexClient {
     mintB: PublicKey,
     user: PublicKey
   ): Promise<AccountMeta[]> {
-    const programs = await Promise.all([this.getTokenProgramId(mintA), this.getTokenProgramId(mintB)]);
-    const hookedMints = [mintA, mintB].filter((_, i) => programs[i].equals(TOKEN_2022_PROGRAM_ID));
+    const programs = await Promise.all([
+      this.getTokenProgramId(mintA),
+      this.getTokenProgramId(mintB),
+    ]);
+    const hookedMints = [mintA, mintB].filter((_, i) =>
+      programs[i].equals(TOKEN_2022_PROGRAM_ID)
+    );
     if (hookedMints.length === 0) return [];
 
     const poolAuthority = getPoolAuthorityAddress(pool);
@@ -620,7 +763,11 @@ export class MaxDexClient {
     const treasury = getTreasuryAddress(mint);
     const tokenProgram = await this.getTokenProgramId(mint);
     return this.program.methods
-      .seedPoolFromTreasury(new anchor.BN(amountToken), new anchor.BN(amountSol), new anchor.BN(minLp))
+      .seedPoolFromTreasury(
+        new anchor.BN(amountToken),
+        new anchor.BN(amountSol),
+        new anchor.BN(minLp)
+      )
       .accounts({
         user,
         ...poolAccounts,
@@ -628,37 +775,55 @@ export class MaxDexClient {
         treasuryMint: mint,
         tokenInfo: getTokenInfoAddress(mint),
         treasury,
-        treasuryTokenAccount: getAssociatedTokenAddressSync(mint, treasury, true, tokenProgram, ASSOCIATED_TOKEN_PROGRAM_ID),
+        treasuryTokenAccount: getAssociatedTokenAddressSync(
+          mint,
+          treasury,
+          true,
+          tokenProgram,
+          ASSOCIATED_TOKEN_PROGRAM_ID
+        ),
       } as any)
       .remainingAccounts(remainingAccounts)
       .instruction();
   }
 
-  // ---- createPoolWithLiquidity: bundles createPool + wrap SOL + addLiquidity in one tx ----
-
+  /**
+   * Creates a pool and seeds it with liquidity in a single transaction
+   * (auto-splitting if the instruction set exceeds the packet limit).
+   * Wraps SOL automatically when one side is WSOL.
+   */
   async createPoolWithLiquidity(
     tokenA: PublicKey,
     tokenB: PublicKey,
     feeBps: number,
     amountA: number,
     amountB: number,
-    minLp: number = 0
-  ): Promise<{ pool: PublicKey; signature: string }> {
-    if (!tokenA || !tokenB) throw new Error('Token addresses are required');
-    if (tokenA.toString() === tokenB.toString()) throw new Error('Cannot create pool with same token for both pairs');
-    if (!Number.isInteger(feeBps) || feeBps < 0 || feeBps > 10000) throw new Error('Fee must be an integer between 0 and 10000 basis points');
+    minLp: number = 0,
+    options: CreatePoolOptions = {}
+  ): Promise<{ pool: PublicKey; signature: string; signatures: string[] }> {
+    if (!tokenA || !tokenB) throw new Error("Token addresses are required");
+    if (tokenA.toString() === tokenB.toString()) {
+      throw new Error("Cannot create pool with same token for both pairs");
+    }
+    if (!Number.isInteger(feeBps) || feeBps < 0 || feeBps > 10000) {
+      throw new Error("Fee must be an integer between 0 and 10000 basis points");
+    }
 
     const isSolA = tokenA.equals(WSOL_MINT);
     const isSolB = tokenB.equals(WSOL_MINT);
 
     const tokenAValidation = await this.validateTokenExists(tokenA);
-    if (!tokenAValidation.exists) throw new Error(`Token A does not exist: ${tokenAValidation.error}`);
+    if (!tokenAValidation.exists) {
+      throw new Error(`Token A does not exist: ${tokenAValidation.error}`);
+    }
 
     const tokenBValidation = await this.validateTokenExists(tokenB);
-    if (!tokenBValidation.exists) throw new Error(`Token B does not exist: ${tokenBValidation.error}`);
+    if (!tokenBValidation.exists) {
+      throw new Error(`Token B does not exist: ${tokenBValidation.error}`);
+    }
 
     const exists = await this.poolExists(tokenA, tokenB);
-    if (exists) throw new Error('Pool for this token pair already exists');
+    if (exists) throw new Error("Pool for this token pair already exists");
 
     const [mintA, mintB] = sortMints(tokenA, tokenB);
     const pool = getPoolAddressFor(mintA, mintB);
@@ -667,10 +832,9 @@ export class MaxDexClient {
 
     const userPublicKey = this.provider.wallet.publicKey;
 
-    // If one side is wSOL, wrap enough SOL first
     const instructions: TransactionInstruction[] = [];
-    const extraSigners: Keypair[] = [];
 
+    // Wrap SOL if one side is wSOL.
     if (isSolA) {
       const { instructions: wrapIxs } = await this.buildWrapSolInstructions(amountA);
       instructions.push(...wrapIxs);
@@ -679,7 +843,31 @@ export class MaxDexClient {
       instructions.push(...wrapIxs);
     }
 
-    // 1. createPool instruction
+    // Ensure the user's ATA for the non-SOL token exists before addLiquidity.
+    const nonSolMint = isSolA ? tokenB : tokenA;
+    const nonSolProgram = isSolA ? tokenProgramB : tokenProgramA;
+    const userNonSolAta = getAssociatedTokenAddressSync(
+      nonSolMint,
+      userPublicKey,
+      false,
+      nonSolProgram,
+      ASSOCIATED_TOKEN_PROGRAM_ID
+    );
+    const userNonSolAtaInfo = await this.connection.getAccountInfo(userNonSolAta);
+    if (!userNonSolAtaInfo) {
+      instructions.push(
+        createAssociatedTokenAccountInstruction(
+          userPublicKey,
+          userNonSolAta,
+          userPublicKey,
+          nonSolMint,
+          nonSolProgram,
+          ASSOCIATED_TOKEN_PROGRAM_ID
+        )
+      );
+    }
+
+    // 1. createPool
     const createPoolIx = await this.program.methods
       .createPool(feeBps)
       .accounts({
@@ -698,46 +886,78 @@ export class MaxDexClient {
         systemProgram: SystemProgram.programId,
       } as any)
       .instruction();
-
     instructions.push(createPoolIx);
 
-    // 2. addLiquidity instruction — amounts must match pool's on-chain mint order
+    // 2. addLiquidity — amounts must match pool's on-chain mint order.
     const sameOrder = tokenA.equals(mintA);
     const onChainAmountA = sameOrder ? amountA : amountB;
     const onChainAmountB = sameOrder ? amountB : amountA;
 
-    const poolAccountLike = { mintA, mintB, vaultA: PublicKey.findProgramAddressSync([SEED_VAULT_A, pool.toBuffer()], DEX_PROGRAM_ID)[0], vaultB: PublicKey.findProgramAddressSync([SEED_VAULT_B, pool.toBuffer()], DEX_PROGRAM_ID)[0], lpMint: PublicKey.findProgramAddressSync([SEED_LP_MINT, pool.toBuffer()], DEX_PROGRAM_ID)[0] };
+    const poolAccountLike = {
+      mintA,
+      mintB,
+      vaultA: PublicKey.findProgramAddressSync([SEED_VAULT_A, pool.toBuffer()], DEX_PROGRAM_ID)[0],
+      vaultB: PublicKey.findProgramAddressSync([SEED_VAULT_B, pool.toBuffer()], DEX_PROGRAM_ID)[0],
+      lpMint: PublicKey.findProgramAddressSync([SEED_LP_MINT, pool.toBuffer()], DEX_PROGRAM_ID)[0],
+    };
     const accounts = await this.buildPoolAccounts(pool, poolAccountLike, userPublicKey);
-    const remainingAccounts = await this.buildPoolRemainingAccounts(pool, mintA, mintB, userPublicKey);
+    const remainingAccounts = await this.buildPoolRemainingAccounts(
+      pool,
+      mintA,
+      mintB,
+      userPublicKey
+    );
 
     const tokenMint = isSolA ? tokenB : tokenA;
-    const treasuryBalance = isSolA || isSolB ? await this.getTreasuryBalance(tokenMint) : BigInt(0);
+    const treasuryBalance =
+      isSolA || isSolB ? await this.getTreasuryBalance(tokenMint) : BigInt(0);
+
     if (treasuryBalance > BigInt(0)) {
-      const tokenInfo = await this.program.account.tokenInfo.fetch(getTokenInfoAddress(tokenMint)) as any;
+      const tokenInfo = (await this.program.account.tokenInfo.fetch(
+        getTokenInfoAddress(tokenMint)
+      )) as any;
       if (!tokenInfo.creator.equals(userPublicKey)) {
-        throw new Error('Only the token creator can seed this pool from the treasury');
+        throw new Error("Only the token creator can seed this pool from the treasury");
       }
       const amountToken = isSolA ? amountB : amountA;
       const amountSol = isSolA ? amountA : amountB;
       if (BigInt(amountToken) > treasuryBalance) {
-        throw new Error('Token amount exceeds the treasury balance');
+        throw new Error("Token amount exceeds the treasury balance");
       }
       const seedIx = await this.buildSeedFromTreasuryIx(
-        tokenMint, accounts, amountToken, amountSol, minLp, userPublicKey, remainingAccounts
+        tokenMint,
+        accounts,
+        amountToken,
+        amountSol,
+        minLp,
+        userPublicKey,
+        remainingAccounts
       );
       instructions.push(seedIx);
     } else {
       const addLiquidityIx = await this.program.methods
-        .addLiquidity(new anchor.BN(onChainAmountA), new anchor.BN(onChainAmountB), new anchor.BN(minLp))
+        .addLiquidity(
+          new anchor.BN(onChainAmountA),
+          new anchor.BN(onChainAmountB),
+          new anchor.BN(minLp)
+        )
         .accounts({ user: userPublicKey, ...accounts } as any)
         .remainingAccounts(remainingAccounts)
         .instruction();
       instructions.push(addLiquidityIx);
     }
 
-    const tx = new Transaction().add(...instructions);
-    const signature = await this.signAndSendWithRetry(tx, extraSigners);
-    return { pool, signature };
+    const signatures = await this.sendInstructions(
+      instructions,
+      [],
+      (msg) => options.onProgress?.(msg)
+    );
+
+    return {
+      pool,
+      signature: signatures[signatures.length - 1],
+      signatures,
+    };
   }
 
   // ---- addLiquidity (separate, for existing pools) ----
@@ -751,34 +971,63 @@ export class MaxDexClient {
     minLp: number = 0
   ): Promise<string> {
     const userPublicKey = this.provider.wallet.publicKey;
-    const validation = await this.validateLiquidityAddition(tokenA, tokenB, amountA, amountB, userPublicKey);
-    if (!validation.valid) throw new Error(validation.error || 'Liquidity validation failed');
+    const validation = await this.validateLiquidityAddition(
+      tokenA,
+      tokenB,
+      amountA,
+      amountB,
+      userPublicKey
+    );
+    if (!validation.valid) throw new Error(validation.error || "Liquidity validation failed");
 
-    const poolAccount = await this.program.account.pool.fetch(pool) as any;
+    const poolAccount = (await this.program.account.pool.fetch(pool)) as any;
     const sameOrder = tokenA.equals(poolAccount.mintA);
     const onChainAmountA = sameOrder ? amountA : amountB;
     const onChainAmountB = sameOrder ? amountB : amountA;
 
     const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
     const ix = await this.program.methods
-      .addLiquidity(new anchor.BN(onChainAmountA), new anchor.BN(onChainAmountB), new anchor.BN(minLp))
+      .addLiquidity(
+        new anchor.BN(onChainAmountA),
+        new anchor.BN(onChainAmountB),
+        new anchor.BN(minLp)
+      )
       .accounts({ user: userPublicKey, ...accounts } as any)
-      .remainingAccounts(await this.buildPoolRemainingAccounts(pool, poolAccount.mintA, poolAccount.mintB, userPublicKey))
+      .remainingAccounts(
+        await this.buildPoolRemainingAccounts(
+          pool,
+          poolAccount.mintA,
+          poolAccount.mintB,
+          userPublicKey
+        )
+      )
       .instruction();
 
     const tx = new Transaction().add(ix);
     return this.signAndSendWithRetry(tx);
   }
 
-  async removeLiquidity(pool: PublicKey, lpAmount: number, minA: number = 0, minB: number = 0): Promise<string> {
+  async removeLiquidity(
+    pool: PublicKey,
+    lpAmount: number,
+    minA: number = 0,
+    minB: number = 0
+  ): Promise<string> {
     const userPublicKey = this.provider.wallet.publicKey;
-    const poolAccount = await this.program.account.pool.fetch(pool) as any;
+    const poolAccount = (await this.program.account.pool.fetch(pool)) as any;
     const accounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
 
     const ix = await this.program.methods
       .removeLiquidity(new anchor.BN(lpAmount), new anchor.BN(minA), new anchor.BN(minB))
       .accounts({ user: userPublicKey, ...accounts } as any)
-      .remainingAccounts(await this.buildPoolRemainingAccounts(pool, poolAccount.mintA, poolAccount.mintB, userPublicKey))
+      .remainingAccounts(
+        await this.buildPoolRemainingAccounts(
+          pool,
+          poolAccount.mintA,
+          poolAccount.mintB,
+          userPublicKey
+        )
+      )
       .instruction();
 
     const tx = new Transaction().add(ix);
@@ -793,10 +1042,16 @@ export class MaxDexClient {
     minAmountOut: number
   ): Promise<string> {
     const userPublicKey = this.provider.wallet.publicKey;
-    const validation = await this.validateSwapPossibility(pool, tokenIn, tokenOut, amountIn, userPublicKey);
-    if (!validation.valid) throw new Error(validation.error || 'Swap validation failed');
+    const validation = await this.validateSwapPossibility(
+      pool,
+      tokenIn,
+      tokenOut,
+      amountIn,
+      userPublicKey
+    );
+    if (!validation.valid) throw new Error(validation.error || "Swap validation failed");
 
-    const poolAccount = await this.program.account.pool.fetch(pool) as any;
+    const poolAccount = (await this.program.account.pool.fetch(pool)) as any;
     const aToB = tokenIn.equals(poolAccount.mintA);
 
     const allAccounts = await this.buildPoolAccounts(pool, poolAccount, userPublicKey);
@@ -816,6 +1071,7 @@ export class MaxDexClient {
       associatedTokenProgram,
       systemProgram,
     } = allAccounts;
+
     const ix = await this.program.methods
       .swap(new anchor.BN(amountIn), new anchor.BN(minAmountOut), aToB)
       .accounts({
@@ -835,11 +1091,17 @@ export class MaxDexClient {
         associatedTokenProgram,
         systemProgram,
       } as any)
-      .remainingAccounts(await this.buildPoolRemainingAccounts(pool, poolAccount.mintA, poolAccount.mintB, userPublicKey))
+      .remainingAccounts(
+        await this.buildPoolRemainingAccounts(
+          pool,
+          poolAccount.mintA,
+          poolAccount.mintB,
+          userPublicKey
+        )
+      )
       .instruction();
 
-    // Native SOL input is wrapped in the same transaction, so one signature covers both
-    // and a failed swap leaves no SOL stranded as wSOL.
+    // Native SOL input is wrapped in the same transaction.
     const wrapInstructions = tokenIn.equals(NATIVE_MINT)
       ? (await this.buildWrapSolInstructions(amountIn)).instructions
       : [];
@@ -850,11 +1112,17 @@ export class MaxDexClient {
 
   async withdrawProtocolFees(pool: PublicKey, amountA: number, amountB: number): Promise<string> {
     const adminPublicKey = this.provider.wallet.publicKey;
-    const poolAccount = await this.program.account.pool.fetch(pool) as any;
+    const poolAccount = (await this.program.account.pool.fetch(pool)) as any;
     const tokenProgramA = await this.getTokenProgramId(poolAccount.mintA);
     const tokenProgramB = await this.getTokenProgramId(poolAccount.mintB);
-    const adminTokenA = await this.ensureAssociatedTokenAccount(poolAccount.mintA, adminPublicKey);
-    const adminTokenB = await this.ensureAssociatedTokenAccount(poolAccount.mintB, adminPublicKey);
+    const adminTokenA = await this.ensureAssociatedTokenAccount(
+      poolAccount.mintA,
+      adminPublicKey
+    );
+    const adminTokenB = await this.ensureAssociatedTokenAccount(
+      poolAccount.mintB,
+      adminPublicKey
+    );
 
     const ix = await this.program.methods
       .withdrawProtocolFees(new anchor.BN(amountA), new anchor.BN(amountB))
@@ -874,7 +1142,14 @@ export class MaxDexClient {
         associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
       } as any)
-      .remainingAccounts(await this.buildPoolRemainingAccounts(pool, poolAccount.mintA, poolAccount.mintB, adminPublicKey))
+      .remainingAccounts(
+        await this.buildPoolRemainingAccounts(
+          pool,
+          poolAccount.mintA,
+          poolAccount.mintB,
+          adminPublicKey
+        )
+      )
       .instruction();
 
     const tx = new Transaction().add(ix);
@@ -918,7 +1193,9 @@ export class MaxDexClient {
             totalLp: poolData.lpSupply.toNumber(),
             fee: poolData.feeBps,
           });
-        } catch (e) { /* pool doesn't exist */ }
+        } catch (e) {
+          /* pool doesn't exist */
+        }
       }
     }
     return pools;
@@ -931,23 +1208,38 @@ export class MaxDexClient {
   async getTokenBalance(mint: PublicKey, owner: PublicKey): Promise<number> {
     try {
       const programId = await this.getTokenProgramId(mint);
-      const ata = getAssociatedTokenAddressSync(mint, owner, false, programId, ASSOCIATED_TOKEN_PROGRAM_ID);
+      const ata = getAssociatedTokenAddressSync(
+        mint,
+        owner,
+        false,
+        programId,
+        ASSOCIATED_TOKEN_PROGRAM_ID
+      );
       const accountInfo = await this.connection.getAccountInfo(ata);
       if (!accountInfo) return 0;
-      const account = await getAccount(this.connection, ata, 'confirmed', programId);
+      const account = await getAccount(this.connection, ata, "confirmed", programId);
       return Number(account.amount);
     } catch (e) {
-      console.error('Failed to fetch token balance:', e);
+      console.error("Failed to fetch token balance:", e);
       return 0;
     }
   }
 
-  async getTokenAccount(mint: PublicKey, owner: PublicKey): Promise<{ amount: number } | null> {
+  async getTokenAccount(
+    mint: PublicKey,
+    owner: PublicKey
+  ): Promise<{ amount: number } | null> {
     const programId = await this.getTokenProgramId(mint);
-    const ata = getAssociatedTokenAddressSync(mint, owner, false, programId, ASSOCIATED_TOKEN_PROGRAM_ID);
+    const ata = getAssociatedTokenAddressSync(
+      mint,
+      owner,
+      false,
+      programId,
+      ASSOCIATED_TOKEN_PROGRAM_ID
+    );
     const accountInfo = await this.connection.getAccountInfo(ata);
     if (!accountInfo) return null;
-    const account = await getAccount(this.connection, ata, 'confirmed', programId);
+    const account = await getAccount(this.connection, ata, "confirmed", programId);
     return { amount: Number(account.amount) };
   }
 
@@ -960,7 +1252,7 @@ export class MaxDexClient {
       decimals: account.decimals,
       creator: account.creator.toString(),
       metadataAddress: publicKey.toString(),
-      network: 'devnet',
+      network: "devnet",
     }));
   }
 
@@ -979,11 +1271,17 @@ export class MaxDexClient {
 
   async ensureAssociatedTokenAccount(mint: PublicKey, owner: PublicKey): Promise<PublicKey> {
     const programId = await this.getTokenProgramId(mint);
-    const ata = getAssociatedTokenAddressSync(mint, owner, false, programId, ASSOCIATED_TOKEN_PROGRAM_ID);
+    const ata = getAssociatedTokenAddressSync(
+      mint,
+      owner,
+      false,
+      programId,
+      ASSOCIATED_TOKEN_PROGRAM_ID
+    );
     const accountInfo = await this.connection.getAccountInfo(ata);
     if (accountInfo) return ata;
 
-    const transaction = new anchor.web3.Transaction().add(
+    const tx = new Transaction().add(
       createAssociatedTokenAccountInstruction(
         this.provider.wallet.publicKey,
         ata,
@@ -993,19 +1291,31 @@ export class MaxDexClient {
         ASSOCIATED_TOKEN_PROGRAM_ID
       )
     );
-    await this.provider.sendAndConfirm(transaction);
+    await this.signAndSendWithRetry(tx);
     return ata;
   }
 
   async getMaxSellAmount(mint: PublicKey, owner: PublicKey): Promise<bigint> {
     const tokenProgram = await this.getTokenProgramId(mint);
-    const tokenAccount = getAssociatedTokenAddressSync(mint, owner, false, tokenProgram, ASSOCIATED_TOKEN_PROGRAM_ID);
+    const tokenAccount = getAssociatedTokenAddressSync(
+      mint,
+      owner,
+      false,
+      tokenProgram,
+      ASSOCIATED_TOKEN_PROGRAM_ID
+    );
     const tokenAccountInfo = await this.connection.getAccountInfo(tokenAccount);
     const balance = tokenAccountInfo
-      ? BigInt((await getAccount(this.connection, tokenAccount, 'confirmed', tokenProgram)).amount.toString())
+      ? BigInt(
+          (
+            await getAccount(this.connection, tokenAccount, "confirmed", tokenProgram)
+          ).amount.toString()
+        )
       : BigInt(0);
-    const ledger = await this.program.account.sellLedger.fetchNullable(getSellLedgerAddress(mint, owner)) as any;
-    const currentSlot = await this.connection.getSlot('confirmed');
+    const ledger = (await this.program.account.sellLedger.fetchNullable(
+      getSellLedgerAddress(mint, owner)
+    )) as any;
+    const currentSlot = await this.connection.getSlot("confirmed");
     const currentTime = await this.connection.getBlockTime(currentSlot);
     const currentHour = Math.floor((currentTime ?? Date.now() / 1000) / 3600);
     let soldInWindow = BigInt(0);
@@ -1031,50 +1341,68 @@ export class MaxDexClient {
     userPublicKey: PublicKey
   ): Promise<{ valid: boolean; error?: string }> {
     try {
-      const poolAccount = await this.program.account.pool.fetch(pool) as any;
+      const poolAccount = (await this.program.account.pool.fetch(pool)) as any;
       const isAtoB = tokenIn.equals(poolAccount.mintA);
-      if (!isAtoB && !tokenIn.equals(poolAccount.mintB)) return { valid: false, error: 'Input token is not part of this pool' };
-      if (!tokenOut.equals(isAtoB ? poolAccount.mintB : poolAccount.mintA)) return { valid: false, error: 'Output token is not part of this pool' };
+      if (!isAtoB && !tokenIn.equals(poolAccount.mintB)) {
+        return { valid: false, error: "Input token is not part of this pool" };
+      }
+      if (!tokenOut.equals(isAtoB ? poolAccount.mintB : poolAccount.mintA)) {
+        return { valid: false, error: "Output token is not part of this pool" };
+      }
 
       const reserveIn = isAtoB ? poolAccount.reserveA : poolAccount.reserveB;
       const reserveOut = isAtoB ? poolAccount.reserveB : poolAccount.reserveA;
-      if (reserveIn.isZero() || reserveOut.isZero()) return { valid: false, error: 'Pool has no liquidity' };
+      if (reserveIn.isZero() || reserveOut.isZero()) {
+        return { valid: false, error: "Pool has no liquidity" };
+      }
 
-      // SOL input is wrapped by swap() itself, so the spendable balance is native lamports.
       const userBalance = tokenIn.equals(NATIVE_MINT)
-        ? await this.connection.getBalance(userPublicKey, 'confirmed')
+        ? await this.connection.getBalance(userPublicKey, "confirmed")
         : await this.getTokenBalance(tokenIn, userPublicKey);
-      if (userBalance < amountIn) return { valid: false, error: `Insufficient balance. Have: ${userBalance}, Need: ${amountIn}` };
+      if (userBalance < amountIn) {
+        return { valid: false, error: `Insufficient balance. Have: ${userBalance}, Need: ${amountIn}` };
+      }
 
       if (!tokenIn.equals(NATIVE_MINT)) {
         const maxSell = await this.getMaxSellAmount(tokenIn, userPublicKey);
         if (BigInt(amountIn) > maxSell) {
-          const mintAccount = await getMint(this.connection, tokenIn, 'confirmed', await this.getTokenProgramId(tokenIn));
+          const mintAccount = await getMint(
+            this.connection,
+            tokenIn,
+            "confirmed",
+            await this.getTokenProgramId(tokenIn)
+          );
           const maxSellDisplay = Number(maxSell) / Math.pow(10, mintAccount.decimals);
           return {
             valid: false,
-            error: `Sell limit exceeded. Maximum available in the current 24-hour window: ${maxSellDisplay.toLocaleString(undefined, { maximumFractionDigits: mintAccount.decimals })}`,
+            error: `Sell limit exceeded. Maximum available in the current 24-hour window: ${maxSellDisplay.toLocaleString(
+              undefined,
+              { maximumFractionDigits: mintAccount.decimals }
+            )}`,
           };
         }
       }
 
       return { valid: true };
     } catch (e: any) {
-      return { valid: false, error: e.message || 'Failed to validate swap' };
+      return { valid: false, error: e.message || "Failed to validate swap" };
     }
   }
 
   async validateTokenExists(mint: PublicKey): Promise<{ exists: boolean; error?: string }> {
     try {
       const accountInfo = await this.connection.getAccountInfo(mint);
-      if (!accountInfo) return { exists: false, error: 'Token mint does not exist' };
-      if (!accountInfo.owner.equals(TOKEN_PROGRAM_ID) && !accountInfo.owner.equals(TOKEN_2022_PROGRAM_ID)) {
-        return { exists: false, error: 'Address is not owned by an SPL token program' };
+      if (!accountInfo) return { exists: false, error: "Token mint does not exist" };
+      if (
+        !accountInfo.owner.equals(TOKEN_PROGRAM_ID) &&
+        !accountInfo.owner.equals(TOKEN_2022_PROGRAM_ID)
+      ) {
+        return { exists: false, error: "Address is not owned by an SPL token program" };
       }
-      await getMint(this.connection, mint, 'confirmed', accountInfo.owner);
+      await getMint(this.connection, mint, "confirmed", accountInfo.owner);
       return { exists: true };
     } catch (e: any) {
-      return { exists: false, error: e.message || 'Failed to validate token mint' };
+      return { exists: false, error: e.message || "Failed to validate token mint" };
     }
   }
 
@@ -1082,7 +1410,9 @@ export class MaxDexClient {
     try {
       const poolAccount = await this.program.account.pool.fetch(this.getPoolAddress(tokenA, tokenB));
       return !!poolAccount;
-    } catch (e) { return false; }
+    } catch (e) {
+      return false;
+    }
   }
 
   async validateLiquidityAddition(
@@ -1094,12 +1424,16 @@ export class MaxDexClient {
   ): Promise<{ valid: boolean; error?: string }> {
     try {
       const balanceA = await this.getTokenBalance(tokenA, userPublicKey);
-      if (balanceA < amountA) return { valid: false, error: `Insufficient tokenA balance. Have: ${balanceA}, Need: ${amountA}` };
+      if (balanceA < amountA) {
+        return { valid: false, error: `Insufficient tokenA balance. Have: ${balanceA}, Need: ${amountA}` };
+      }
       const balanceB = await this.getTokenBalance(tokenB, userPublicKey);
-      if (balanceB < amountB) return { valid: false, error: `Insufficient tokenB balance. Have: ${balanceB}, Need: ${amountB}` };
+      if (balanceB < amountB) {
+        return { valid: false, error: `Insufficient tokenB balance. Have: ${balanceB}, Need: ${amountB}` };
+      }
       return { valid: true };
     } catch (e: any) {
-      return { valid: false, error: e.message || 'Failed to validate liquidity addition' };
+      return { valid: false, error: e.message || "Failed to validate liquidity addition" };
     }
   }
 }
