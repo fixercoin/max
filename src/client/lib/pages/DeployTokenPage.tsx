@@ -4,7 +4,9 @@ import { MaxDexClient, WSOL_MINT, TokenStandard } from "../maxDexClient";
 import { Connection, PublicKey } from "@solana/web3.js";
 
 const SOLANA_RPC_ENDPOINTS = {
-  devnet: "https://devnet.helius-rpc.com/?api-key=5b23be01-d173-442f-b05a-f923a192e8b2",
+  devnet:
+    process.env.REACT_APP_SOLANA_DEVNET_RPC ||
+    "https://api.devnet.solana.com",
 } as const;
 
 const IPFS_UPLOAD_ENDPOINT = "/api/upload-ipfs";
