@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useAppContext } from "../../context/AppContext";
-import { MaxDexClient, WSOL_MINT, TokenStandard } from "../maxDexClient";
+import { MaxDexClient, WSOL_MINT, TokenStandard, SOL_LIQUIDITY_BUFFER_LAMPORTS } from "../maxDexClient";
 import { Connection, PublicKey } from "@solana/web3.js";
 
 const SOLANA_RPC_ENDPOINTS = {
@@ -14,6 +14,9 @@ const ALLOW_DIRECT_PINATA = process.env.REACT_APP_ALLOW_DIRECT_PINATA === "true"
 const DIRECT_PINATA_JWT = process.env.REACT_APP_PINATA_JWT;
 
 const DEFAULT_POOL_FEE_BPS = 25;
+
+/** Minimum SOL liquidity we allow. */
+const MIN_SOL_LIQUIDITY = 0.001;
 
 interface DeploymentResult {
   mint: string;
@@ -78,7 +81,6 @@ interface PendingMint {
   solLiquidity: number;
   mintSignature: string;
   metadataSignature: string;
-  /** true if TX 2 (metadata+revoke) failed and needs attachMetadata retry. */
   needsMetadataRetry: boolean;
 }
 
@@ -99,6 +101,9 @@ const DeployTokenPage: React.FC = () => {
   const [initialTokenLiquidity, setInitialTokenLiquidity] = useState<number | "">("");
   const [initialSolLiquidity, setInitialSolLiquidity] = useState<number | "">("");
 
+  const [solBalance, setSolBalance] = useState<number>(0);
+  const [loadingBalance, setLoadingBalance] = useState(false);
+
   const [status, setStatus] = useState("READY SOLANA DEVNET");
   const [step, setStep] = useState<DeployStep>("idle");
   const [lastDeployment, setLastDeployment] = useState<DeploymentResult | null>(null);
@@ -109,6 +114,53 @@ const DeployTokenPage: React.FC = () => {
   const [selectedNetwork, setSelectedNetwork] = useState<string>("devnet");
   const [selectedTokenStandard, setSelectedTokenStandard] = useState<TokenStandard>("spl2022");
   const [showSettings, setShowSettings] = useState(false);
+
+  const ensureClient = useCallback(async (): Promise<MaxDexClient> => {
+    const rpcEndpoint = SOLANA_RPC_ENDPOINTS[selectedNetwork as keyof typeof SOLANA_RPC_ENDPOINTS];
+    if (!rpcEndpoint) throw new Error(`Unsupported network: ${selectedNetwork}`);
+    let client = dexClient;
+    if (!client || client.connection.rpcEndpoint !== rpcEndpoint) {
+      const connection = new Connection(rpcEndpoint);
+      client = new MaxDexClient(connection, wallet);
+      setDexClient(client);
+    }
+    return client;
+  }, [dexClient, selectedNetwork, wallet, setDexClient]);
+
+  // ---- Fetch wallet SOL balance when wallet / network changes ----
+  const fetchSolBalance = useCallback(async () => {
+    if (!wallet?.publicKey) {
+      setSolBalance(0);
+      return;
+    }
+    setLoadingBalance(true);
+    try {
+      const client = await ensureClient();
+      const lamports = await client.getSolBalance(new PublicKey(wallet.publicKey));
+      setSolBalance(lamports / 1e9);
+    } catch (e) {
+      console.error("Failed to fetch SOL balance:", e);
+      setSolBalance(0);
+    } finally {
+      setLoadingBalance(false);
+    }
+  }, [wallet, ensureClient]);
+
+  useEffect(() => {
+    fetchSolBalance();
+  }, [fetchSolBalance]);
+
+  // Auto-fill SOL liquidity when balance loads and field is empty.
+  useEffect(() => {
+    if (solBalance > 0 && initialSolLiquidity === "") {
+      const bufferSol = SOL_LIQUIDITY_BUFFER_LAMPORTS / 1e9;
+      const safeMax = Math.max(MIN_SOL_LIQUIDITY, solBalance - bufferSol);
+      // Default to a reasonable fraction (min of 0.5 SOL or safeMax).
+      const suggested = Math.min(0.5, safeMax);
+      const rounded = Math.floor(suggested * 1000) / 1000;
+      setInitialSolLiquidity(rounded);
+    }
+  }, [solBalance, initialSolLiquidity]);
 
   useEffect(() => {
     try {
@@ -124,6 +176,30 @@ const DeployTokenPage: React.FC = () => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const safeMaxSolLiquidity = useMemo(() => {
+    const bufferSol = SOL_LIQUIDITY_BUFFER_LAMPORTS / 1e9;
+    return Math.max(0, solBalance - bufferSol);
+  }, [solBalance]);
+
+  const solLiquidityError = useMemo(() => {
+    if (initialSolLiquidity === "") return null;
+    const value = Number(initialSolLiquidity);
+    if (isNaN(value) || value <= 0) return "Enter a valid SOL amount";
+    if (value < MIN_SOL_LIQUIDITY)
+      return `Minimum SOL liquidity is ${MIN_SOL_LIQUIDITY} SOL`;
+    if (value > safeMaxSolLiquidity) {
+      return `Exceeds wallet balance. Max: ${safeMaxSolLiquidity.toFixed(6)} SOL (keeping ${(SOL_LIQUIDITY_BUFFER_LAMPORTS / 1e9).toFixed(2)} SOL for fees)`;
+    }
+    return null;
+  }, [initialSolLiquidity, safeMaxSolLiquidity]);
+
+  const handleUseMaxSol = () => {
+    const rounded = Math.floor(safeMaxSolLiquidity * 1000) / 1000;
+    if (rounded >= MIN_SOL_LIQUIDITY) {
+      setInitialSolLiquidity(rounded);
+    }
+  };
 
   const presets = {
     custom: { name: "", symbol: "", supply: 0, decimals: 0 },
@@ -141,7 +217,8 @@ const DeployTokenPage: React.FC = () => {
       setTokenSupply(config.supply);
       setTokenDecimals(config.decimals);
       setInitialTokenLiquidity(Math.floor(config.supply * 0.8));
-      setInitialSolLiquidity(1);
+      // SOL liquidity: let the effect auto-fill based on wallet balance.
+      setInitialSolLiquidity("");
     } else {
       setTokenName("");
       setTokenSymbol("");
@@ -204,18 +281,6 @@ const DeployTokenPage: React.FC = () => {
   const ipfsToGateway = (uri: string): string =>
     uri.startsWith("ipfs://") ? `https://gateway.pinata.cloud/ipfs/${uri.slice(7)}` : uri;
 
-  const ensureClient = async (): Promise<MaxDexClient> => {
-    const rpcEndpoint = SOLANA_RPC_ENDPOINTS[selectedNetwork as keyof typeof SOLANA_RPC_ENDPOINTS];
-    if (!rpcEndpoint) throw new Error(`Unsupported network: ${selectedNetwork}`);
-    let client = dexClient;
-    if (!client || client.connection.rpcEndpoint !== rpcEndpoint) {
-      const connection = new Connection(rpcEndpoint);
-      client = new MaxDexClient(connection, wallet);
-      setDexClient(client);
-    }
-    return client;
-  };
-
   const setErrorStatus = (message: string) => {
     setStep("error");
     setStatus(`DEPLOYMENT ERROR: ${message}`);
@@ -264,6 +329,18 @@ const DeployTokenPage: React.FC = () => {
     }
     if (initTokenAmt > supplyNum) {
       alert("INITIAL TOKEN LIQUIDITY CANNOT EXCEED TOTAL SUPPLY");
+      return;
+    }
+
+    // ---- Pre-check SOL balance before any IPFS upload or wallet prompt ----
+    const bufferSol = SOL_LIQUIDITY_BUFFER_LAMPORTS / 1e9;
+    if (initSolAmt > solBalance - bufferSol) {
+      alert(
+        `Insufficient SOL for pool creation.\n` +
+          `Wallet: ${solBalance.toFixed(6)} SOL\n` +
+          `Needed: ${initSolAmt.toFixed(6)} SOL liquidity + ${bufferSol.toFixed(2)} SOL fees/rent\n` +
+          `Max you can use: ${safeMaxSolLiquidity.toFixed(6)} SOL`
+      );
       return;
     }
 
@@ -320,7 +397,6 @@ const DeployTokenPage: React.FC = () => {
         {
           tokenStandard: selectedTokenStandard,
           onProgress: (p) => {
-            // Map client progress → UI step/status.
             if (p.step === "preparing") {
               setStatus(p.message);
             } else if (p.step === "signing-mint") {
@@ -340,7 +416,6 @@ const DeployTokenPage: React.FC = () => {
       const mintStr = deployResult.mint.toString();
       const tokenInfoStr = client.getTokenInfoAddress(deployResult.mint).toString();
 
-      // Remember the mint immediately so a failure in pool creation can be retried.
       pending = {
         mint: deployResult.mint,
         name: tokenName,
@@ -471,6 +546,9 @@ const DeployTokenPage: React.FC = () => {
           `VIEW POOL: ${poolExplorerUrl}`
       );
 
+      // Refresh wallet balance after deploy.
+      fetchSolBalance();
+
       // Reset form.
       setTokenName("");
       setTokenSymbol("");
@@ -493,7 +571,6 @@ const DeployTokenPage: React.FC = () => {
             `${message}\n\n` +
             `Use "RETRY POOL CREATION" or "RETRY METADATA + REVOKE" below.`
         );
-        // Mark whether metadata retry is needed based on whether metadataSignature exists.
         setPendingMint({
           ...pending,
           needsMetadataRetry: !pending.metadataSignature,
@@ -504,14 +581,10 @@ const DeployTokenPage: React.FC = () => {
       console.error("DEPLOYMENT ERROR:", e);
     } finally {
       setIsDeploying(false);
+      fetchSolBalance();
     }
   };
 
-  /**
-   * Retries the metadata + revoke transaction (TX 2) using the standalone
-   * attachMetadata() method. Only usable when the mint was created but TX 2
-   * failed.
-   */
   const handleRetryMetadata = async () => {
     if (!pendingMint || isDeploying) return;
     setIsDeploying(true);
@@ -545,9 +618,6 @@ const DeployTokenPage: React.FC = () => {
     }
   };
 
-  /**
-   * Retries only the pool-creation transaction (TX 3).
-   */
   const handleRetryPool = async () => {
     if (!pendingMint || isDeploying) return;
     setIsDeploying(true);
@@ -640,6 +710,7 @@ const DeployTokenPage: React.FC = () => {
       setErrorStatus(`POOL CREATION RETRY FAILED: ${e?.message || String(e)}`);
     } finally {
       setIsDeploying(false);
+      fetchSolBalance();
     }
   };
 
@@ -658,7 +729,7 @@ const DeployTokenPage: React.FC = () => {
     }
     setTokenSupply(supply);
     if (!initialTokenLiquidity) setInitialTokenLiquidity(Math.floor(supply * 0.8));
-    if (!initialSolLiquidity) setInitialSolLiquidity(1);
+    // SOL liquidity: leave to auto-fill from balance.
   };
 
   const supplyNum = Number(tokenSupply) || 0;
@@ -669,22 +740,28 @@ const DeployTokenPage: React.FC = () => {
   }, [supplyNum, initialTokenLiquidity]);
 
   const isBusy = isDeploying;
+  const canDeploy =
+    !isBusy &&
+    !!solLiquidityError === false &&
+    !!initialSolLiquidity &&
+    !!initialTokenLiquidity;
 
   return (
     <div className="deploy-token-full-width">
-      {/* Full-screen loader overlay while deploying */}
-     {isBusy && (
-  <div
-    className="deploy-loader-overlay"
-    role="status"
-    aria-live="polite"
-    style={{ pointerEvents: 'none', zIndex: 900 }}
-  >
-    <div className="deploy-loader-card">
-      ...
-    </div>
-  </div>
-)}
+      {isBusy && (
+        <div
+          className="deploy-loader-overlay"
+          role="status"
+          aria-live="polite"
+          style={{ pointerEvents: 'none', zIndex: 900 }}
+        >
+          <div className="deploy-loader-card">
+            <div className="deploy-spinner" />
+            <div className="deploy-loader-step">{STEP_LABELS[step]}</div>
+            <div className="deploy-loader-message">{status}</div>
+          </div>
+        </div>
+      )}
 
       <div className="main-card">
         <div className="two-columns-container">
@@ -927,6 +1004,17 @@ const DeployTokenPage: React.FC = () => {
 
               <div className="liquidity-section">
                 <div className="info-section-header">INITIAL POOL LIQUIDITY</div>
+
+                {/* Wallet balance display */}
+                <div className="wallet-balance-row">
+                  <span className="wallet-balance-label">WALLET SOL BALANCE</span>
+                  <span className="wallet-balance-value">
+                    {loadingBalance
+                      ? "Loading..."
+                      : `${solBalance.toFixed(6)} SOL`}
+                  </span>
+                </div>
+
                 <div className="token-details-grid">
                   <div className="form-group">
                     <label className="form-label">TOKEN LIQUIDITY</label>
@@ -950,21 +1038,39 @@ const DeployTokenPage: React.FC = () => {
                   </div>
                   <div className="form-group">
                     <label className="form-label">SOL LIQUIDITY</label>
-                    <input
-                      type="number"
-                      className="form-input"
-                      value={initialSolLiquidity}
-                      onChange={(e) =>
-                        setInitialSolLiquidity(
-                          e.target.value === "" ? "" : parseFloat(e.target.value)
-                        )
-                      }
-                      min="0.001"
-                      step="0.1"
-                    />
-                    <div className="liquidity-hint">
-                      Wrapped to wSOL in the pool creation transaction
+                    <div className="sol-liquidity-input-row">
+                      <input
+                        type="number"
+                        className={`form-input ${solLiquidityError ? "input-error" : ""}`}
+                        value={initialSolLiquidity}
+                        onChange={(e) =>
+                          setInitialSolLiquidity(
+                            e.target.value === "" ? "" : parseFloat(e.target.value)
+                          )
+                        }
+                        min={MIN_SOL_LIQUIDITY}
+                        step="0.001"
+                        max={safeMaxSolLiquidity || undefined}
+                      />
+                      <button
+                        type="button"
+                        className="use-max-btn"
+                        onClick={handleUseMaxSol}
+                        disabled={safeMaxSolLiquidity < MIN_SOL_LIQUIDITY}
+                        title={`Use max available: ${safeMaxSolLiquidity.toFixed(6)} SOL`}
+                      >
+                        USE MAX
+                      </button>
                     </div>
+                    {solLiquidityError ? (
+                      <div className="liquidity-error">{solLiquidityError}</div>
+                    ) : (
+                      <div className="liquidity-hint">
+                        Max available: {safeMaxSolLiquidity.toFixed(6)} SOL
+                        {" "}
+                        ({(SOL_LIQUIDITY_BUFFER_LAMPORTS / 1e9).toFixed(2)} SOL reserved for fees)
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -973,7 +1079,7 @@ const DeployTokenPage: React.FC = () => {
                 <button
                   className="action-btn deploy-btn"
                   onClick={handleDeployToken}
-                  disabled={isBusy}
+                  disabled={!canDeploy}
                 >
                   {isBusy ? "DEPLOYING..." : "DEPLOY TOKEN + CREATE POOL"}
                 </button>
@@ -1107,7 +1213,7 @@ const DeployTokenPage: React.FC = () => {
         .main-card { width: 100%; background: rgba(12, 17, 26, 0.95); border-radius: 0; border: none; min-height: 100vh; }
 
         .deploy-loader-overlay {
-          position: fixed; inset: 0; z-index: 1000;
+          position: fixed; inset: 0;
           background: rgba(6, 9, 14, 0.82);
           display: flex; align-items: center; justify-content: center;
           backdrop-filter: blur(2px);
@@ -1170,6 +1276,7 @@ const DeployTokenPage: React.FC = () => {
         .form-label { display: block; font-size: 11px; font-weight: 700; color: #8e9bae; margin-bottom: 8px; letter-spacing: 1px; }
         .form-input, .form-select { width: 100%; padding: 12px; background: #0a0e15; border: 1px solid #232a36; border-radius: 8px; color: #e6edf5; font-size: 13px; transition: all 0.2s; }
         .form-input:focus, .form-select:focus { outline: none; border-color: #6c9bd2; box-shadow: 0 0 0 2px rgba(108, 155, 210, 0.1); }
+        .form-input.input-error { border-color: #e74c3c; box-shadow: 0 0 0 2px rgba(231, 76, 60, 0.15); }
 
         .supply-options-section { padding: 20px; border-top: 1px solid #1e2a3a; }
         .supply-buttons { display: flex; gap: 10px; }
@@ -1178,6 +1285,46 @@ const DeployTokenPage: React.FC = () => {
 
         .liquidity-section { padding: 20px; border-top: 1px solid #1e2a3a; background: rgba(111, 207, 151, 0.04); }
         .liquidity-hint { font-size: 11px; color: #6fcf97; margin-top: 8px; padding: 8px 12px; background: rgba(111, 207, 151, 0.08); border-radius: 6px; border-left: 3px solid #6fcf97; }
+        .liquidity-error { font-size: 11px; color: #e74c3c; margin-top: 8px; padding: 8px 12px; background: rgba(231, 76, 60, 0.08); border-radius: 6px; border-left: 3px solid #e74c3c; }
+
+        .wallet-balance-row {
+          display: flex; justify-content: space-between; align-items: center;
+          padding: 10px 12px; margin: 0 0 12px;
+          background: #0a0e15; border: 1px solid #1e2a3a; border-radius: 8px;
+        }
+        .wallet-balance-label {
+          font-size: 11px; font-weight: 700; color: #8e9bae; letter-spacing: 1px;
+        }
+        .wallet-balance-value {
+          font-family: 'Courier New', monospace; font-size: 13px;
+          font-weight: 700; color: #6fcf97;
+        }
+
+        .sol-liquidity-input-row {
+          display: flex; gap: 8px; align-items: stretch;
+        }
+        .sol-liquidity-input-row .form-input { flex: 1; }
+        .use-max-btn {
+          padding: 0 14px;
+          background: rgba(108, 155, 210, 0.15);
+          border: 1px solid #6c9bd2;
+          border-radius: 8px;
+          color: #6c9bd2;
+          font-size: 11px;
+          font-weight: 700;
+          letter-spacing: 1px;
+          cursor: pointer;
+          transition: all 0.2s;
+          white-space: nowrap;
+        }
+        .use-max-btn:hover:not(:disabled) {
+          background: rgba(108, 155, 210, 0.3);
+          color: #8fb4d6;
+        }
+        .use-max-btn:disabled {
+          opacity: 0.4;
+          cursor: not-allowed;
+        }
 
         .action-btn { width: 100%; padding: 14px; border: none; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.2s; letter-spacing: 1px; margin-bottom: 12px; }
         .deploy-btn { background: linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%); color: white; }
@@ -1224,6 +1371,8 @@ const DeployTokenPage: React.FC = () => {
           .media-upload-section { grid-template-columns: 1fr; gap: 16px; }
           .info-row { flex-direction: column; gap: 5px; }
           .info-value { text-align: left; }
+          .sol-liquidity-input-row { flex-direction: column; }
+          .use-max-btn { padding: 10px 14px; }
         }
       `}</style>
     </div>
