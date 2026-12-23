@@ -5,9 +5,8 @@ use anchor_spl::token_2022::spl_token_2022::{
     extension::{transfer_fee::TransferFeeConfig, BaseStateWithExtensions, StateWithExtensions},
     state::Mint as Mint2022,
 };
-use anchor_spl::token_2022::spl_token_2022::instruction::AuthorityType;
 use anchor_spl::token_interface::{
-    self, Burn, Mint, MintTo, SetAuthority, TokenAccount, TokenInterface, TransferChecked,
+    self, Burn, Mint, MintTo, TokenAccount, TokenInterface, TransferChecked,
 };
 use spl_tlv_account_resolution::{
     account::ExtraAccountMeta, seeds::Seed, state::ExtraAccountMetaList,
@@ -82,28 +81,6 @@ pub mod max_dex {
             )?;
         }
 
-        token_interface::set_authority(
-            CpiContext::new(
-                ctx.accounts.token_program.to_account_info(),
-                SetAuthority {
-                    account_or_mint: ctx.accounts.mint.to_account_info(),
-                    current_authority: ctx.accounts.authority.to_account_info(),
-                },
-            ),
-            AuthorityType::MintTokens,
-            None,
-        )?;
-        token_interface::set_authority(
-            CpiContext::new(
-                ctx.accounts.token_program.to_account_info(),
-                SetAuthority {
-                    account_or_mint: ctx.accounts.mint.to_account_info(),
-                    current_authority: ctx.accounts.authority.to_account_info(),
-                },
-            ),
-            AuthorityType::FreezeAccount,
-            None,
-        )?;
         Ok(())
     }
 
