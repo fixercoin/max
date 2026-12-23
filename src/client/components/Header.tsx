@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import ReactDOM from 'react-dom';
 import { useAppContext } from '../context/AppContext';
 import type { PageType } from '../../App';
 import { PublicKey } from '@solana/web3.js';
@@ -166,8 +167,6 @@ class FixoriumConnector {
   }
 
   private openPopup(url: string, requestId: string): Window | null {
-    // Unique window name per request so concurrent opens never reuse a stale
-    // popup from a previous (still-pending) request.
     const name = `Fixorium_${requestId}`;
     return window.open(
       url,
@@ -215,11 +214,10 @@ class FixoriumConnector {
       window.walletWindow = popup;
       popup.focus();
 
-      // Persist the requestId so the URL callback path can verify it.
       try {
         sessionStorage.setItem(FIXORIUM_PENDING_REQUEST_KEY, requestId);
       } catch {
-        /* sessionStorage unavailable — URL callback will fall back to no-check */
+        /* ignore */
       }
 
       let timeoutId: number | undefined;
@@ -305,7 +303,11 @@ class FixoriumConnector {
         return;
       }
 
-      if (!this.signingPromptHandler || this.pendingRequests.size > 0) {
+      if (!this.signingPromptHandler) {
+        reject(new Error('Fixorium signing prompt is not available — Header may not be mounted'));
+        return;
+      }
+      if (this.pendingRequests.size > 0) {
         reject(new Error('Another Fixorium request is already in progress'));
         return;
       }
@@ -340,6 +342,11 @@ class FixoriumConnector {
 
       const webUrl = `${FIXORIUM_WALLET_URL}/sign?${params.toString()}`;
 
+      devLog('✍️ Requesting Fixorium signature...');
+      devLog('   • Request ID:', requestId);
+
+      // Show the prompt immediately — do not auto-open the popup (popup
+      // blockers require a user gesture). The user clicks "Open Fixorium".
       this.signingPromptHandler({
         open: () => {
           this.signingPromptHandler?.(null);
@@ -391,6 +398,7 @@ class FixoriumConnector {
           const pending = this.pendingRequests.get(requestId);
           if (pending) {
             this.pendingRequests.delete(requestId);
+            cleanup();
             pending.reject(new Error('Transaction signing cancelled'));
           }
         },
@@ -421,7 +429,11 @@ class FixoriumConnector {
 
       const webUrl = `${FIXORIUM_WALLET_URL}/sign?${params.toString()}`;
 
-      if (!this.signingPromptHandler || this.pendingRequests.size > 0) {
+      if (!this.signingPromptHandler) {
+        reject(new Error('Fixorium signing prompt is not available — Header may not be mounted'));
+        return;
+      }
+      if (this.pendingRequests.size > 0) {
         reject(new Error('Another Fixorium request is already in progress'));
         return;
       }
@@ -496,6 +508,7 @@ class FixoriumConnector {
           const pending = this.pendingRequests.get(requestId);
           if (pending) {
             this.pendingRequests.delete(requestId);
+            cleanup();
             pending.reject(new Error('Message signing cancelled'));
           }
         },
@@ -561,7 +574,6 @@ const Header: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    // Restore persisted provider selection and Fixorium connection.
     const storedProvider = localStorage.getItem(WALLET_PROVIDER_KEY);
     if (storedProvider) {
       setSelectedWallet(storedProvider);
@@ -588,8 +600,6 @@ const Header: React.FC = () => {
       }
     }
 
-    // URL callback path — the wallet may redirect the opener with query params.
-    // Only accept it if requestId matches what we stored in sessionStorage.
     const params = new URLSearchParams(window.location.search);
     const requestId = params.get('requestId');
     const signature = params.get('signature');
@@ -795,7 +805,6 @@ const Header: React.FC = () => {
       setIsConnecting(false);
       localStorage.setItem(WALLET_PROVIDER_KEY, name);
 
-      // Listen for extension-side disconnect / account change.
       if (typeof provider.on === 'function') {
         try {
           provider.on('disconnect', () => {
@@ -839,7 +848,6 @@ const Header: React.FC = () => {
   ];
 
   const handleDisconnectWallet = () => {
-    // Always clear both Fixorium and generic provider state.
     fixorium.disconnect();
     localStorage.removeItem(FIXORIUM_CONNECTION_KEY);
     localStorage.removeItem(WALLET_PROVIDER_KEY);
@@ -922,32 +930,108 @@ const Header: React.FC = () => {
     }
   };
 
+  // ---- SIGNING DIALOG (rendered in a portal, z-index 100000) ----
+
+  const signingDialog =
+    signingPrompt && typeof document !== 'undefined'
+      ? ReactDOM.createPortal(
+          <>
+            <div
+              onClick={signingPrompt.cancel}
+              style={{
+                position: 'fixed',
+                inset: 0,
+                background: 'rgba(0, 0, 0, 0.65)',
+                zIndex: 99999,
+              }}
+            />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="fixorium-signing-title"
+              style={{
+                position: 'fixed',
+                top: '50%',
+                left: '50%',
+                transform: 'translate(-50%, -50%)',
+                zIndex: 100000,
+                background: '#0c111a',
+                border: '1px solid #6c9bd2',
+                borderRadius: 14,
+                padding: 24,
+                minWidth: 300,
+                maxWidth: 420,
+                width: 'calc(100vw - 32px)',
+                boxShadow: '0 12px 48px rgba(0, 0, 0, 0.75)',
+                fontFamily: 'inherit',
+              }}
+            >
+              <div
+                id="fixorium-signing-title"
+                style={{
+                  fontSize: 13,
+                  fontWeight: 700,
+                  color: '#6c9bd2',
+                  letterSpacing: 1,
+                  textTransform: 'uppercase',
+                  marginBottom: 12,
+                }}
+              >
+                Sign with Fixorium
+              </div>
+              <p
+                style={{
+                  fontSize: 13,
+                  color: '#e6edf5',
+                  lineHeight: 1.5,
+                  margin: '0 0 16px',
+                }}
+              >
+                Click <strong>Open Fixorium</strong> to review and approve this transaction
+                in your Fixorium wallet.
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <button
+                  onClick={signingPrompt.open}
+                  style={{
+                    padding: '12px 16px',
+                    background: 'linear-gradient(135deg, #6c9bd2 0%, #4a7aab 100%)',
+                    border: 'none',
+                    borderRadius: 8,
+                    color: '#fff',
+                    fontSize: 13,
+                    fontWeight: 700,
+                    letterSpacing: 1,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Open Fixorium
+                </button>
+                <button
+                  onClick={signingPrompt.cancel}
+                  style={{
+                    padding: '12px 16px',
+                    background: 'transparent',
+                    border: '1px solid #232a36',
+                    borderRadius: 8,
+                    color: '#8e9bae',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </>,
+          document.body
+        )
+      : null;
+
   return (
     <>
-      {signingPrompt && (
-        <>
-          <div className="wallet-dialog-overlay" />
-          <div
-            className="wallet-dialog signing-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="signing-dialog-title"
-          >
-            <div className="wallet-dialog-header">
-              <h3 id="signing-dialog-title">Sign transaction</h3>
-            </div>
-            <div className="wallet-dialog-content">
-              <p>Open Fixorium to review and sign this transaction.</p>
-              <button className="wallet-option" onClick={signingPrompt.open}>
-                Open Fixorium
-              </button>
-              <button className="wallet-option" onClick={signingPrompt.cancel}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        </>
-      )}
+      {signingDialog}
 
       <header className="fixed-header">
         <button className="brand" onClick={() => setCurrentPage('home')}>
