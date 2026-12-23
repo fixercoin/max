@@ -1,1814 +1,2609 @@
 {
-  "address": "6HhiSs8K89yZDTQ5QcQ8mgb5PmP3HyHj34vTkRaBPuPx",
-  "metadata": {
-    "name": "max_dex",
-    "version": "0.1.0",
-    "spec": "0.1.0"
-  },
-  "instructions": [
-    {
-      "name": "add_liquidity",
-      "discriminator": [
-        181,
-        157,
-        89,
-        67,
-        143,
-        182,
-        52,
-        72
-      ],
-      "accounts": [
-        {
-          "name": "user",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "token_program_a"
-        },
-        {
-          "name": "token_program_b"
-        },
-        {
-          "name": "token_program_lp"
-        },
-        {
-          "name": "pool",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  111,
-                  111,
-                  108
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "pool.mint_a",
-                "account": "Pool"
-              },
-              {
-                "kind": "account",
-                "path": "pool.mint_b",
-                "account": "Pool"
-              }
-            ]
-          }
-        },
-        {
-          "name": "pool_authority",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  111,
-                  111,
-                  108,
-                  95,
-                  97,
-                  117,
-                  116,
-                  104,
-                  111,
-                  114,
-                  105,
-                  116,
-                  121
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "pool"
-              }
-            ]
-          }
-        },
-        {
-          "name": "mint_a"
-        },
-        {
-          "name": "mint_b"
-        },
-        {
-          "name": "vault_a",
-          "writable": true
-        },
-        {
-          "name": "vault_b",
-          "writable": true
-        },
-        {
-          "name": "lp_mint",
-          "writable": true
-        },
-        {
-          "name": "user_token_a",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "account",
-                "path": "user"
-              },
-              {
-                "kind": "account",
-                "path": "token_program_a"
-              },
-              {
-                "kind": "account",
-                "path": "mint_a"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                140,
-                151,
-                37,
-                143,
-                78,
-                36,
-                137,
-                241,
-                187,
-                61,
-                16,
-                41,
-                20,
-                142,
-                13,
-                131,
-                11,
-                90,
-                19,
-                153,
-                218,
-                255,
-                16,
-                132,
-                4,
-                142,
-                123,
-                216,
-                219,
-                233,
-                248,
-                89
-              ]
-            }
-          }
-        },
-        {
-          "name": "user_token_b",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "account",
-                "path": "user"
-              },
-              {
-                "kind": "account",
-                "path": "token_program_b"
-              },
-              {
-                "kind": "account",
-                "path": "mint_b"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                140,
-                151,
-                37,
-                143,
-                78,
-                36,
-                137,
-                241,
-                187,
-                61,
-                16,
-                41,
-                20,
-                142,
-                13,
-                131,
-                11,
-                90,
-                19,
-                153,
-                218,
-                255,
-                16,
-                132,
-                4,
-                142,
-                123,
-                216,
-                219,
-                233,
-                248,
-                89
-              ]
-            }
-          }
-        },
-        {
-          "name": "user_lp",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "account",
-                "path": "user"
-              },
-              {
-                "kind": "account",
-                "path": "token_program_lp"
-              },
-              {
-                "kind": "account",
-                "path": "lp_mint"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                140,
-                151,
-                37,
-                143,
-                78,
-                36,
-                137,
-                241,
-                187,
-                61,
-                16,
-                41,
-                20,
-                142,
-                13,
-                131,
-                11,
-                90,
-                19,
-                153,
-                218,
-                255,
-                16,
-                132,
-                4,
-                142,
-                123,
-                216,
-                219,
-                233,
-                248,
-                89
-              ]
-            }
-          }
-        },
-        {
-          "name": "token_mint"
-        },
-        {
-          "name": "sell_ledger",
-          "writable": true
-        },
-        {
-          "name": "associated_token_program",
-          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "amount_a",
-          "type": "u64"
-        },
-        {
-          "name": "amount_b",
-          "type": "u64"
-        },
-        {
-          "name": "min_lp",
-          "type": "u64"
-        }
-      ]
-    },
-    {
-      "name": "create_pool",
-      "discriminator": [
-        233,
-        146,
-        209,
-        142,
-        207,
-        104,
-        64,
-        188
-      ],
-      "accounts": [
-        {
-          "name": "authority",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "config",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  99,
-                  111,
-                  110,
-                  102,
-                  105,
-                  103
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "name": "token_program_a"
-        },
-        {
-          "name": "token_program_b"
-        },
-        {
-          "name": "token_program_lp"
-        },
-        {
-          "name": "mint_a"
-        },
-        {
-          "name": "mint_b"
-        },
-        {
-          "name": "pool",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  111,
-                  111,
-                  108
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "mint_a"
-              },
-              {
-                "kind": "account",
-                "path": "mint_b"
-              }
-            ]
-          }
-        },
-        {
-          "name": "pool_authority",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  111,
-                  111,
-                  108,
-                  95,
-                  97,
-                  117,
-                  116,
-                  104,
-                  111,
-                  114,
-                  105,
-                  116,
-                  121
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "pool"
-              }
-            ]
-          }
-        },
-        {
-          "name": "vault_a",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  118,
-                  97,
-                  117,
-                  108,
-                  116,
-                  95,
-                  97
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "pool"
-              }
-            ]
-          }
-        },
-        {
-          "name": "vault_b",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  118,
-                  97,
-                  117,
-                  108,
-                  116,
-                  95,
-                  98
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "pool"
-              }
-            ]
-          }
-        },
-        {
-          "name": "lp_mint",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  108,
-                  112,
-                  95,
-                  109,
-                  105,
-                  110,
-                  116
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "pool"
-              }
-            ]
-          }
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "fee_bps",
-          "type": "u16"
-        }
-      ]
-    },
-    {
-      "name": "deploy_token",
-      "discriminator": [
-        144,
-        104,
-        20,
-        192,
-        18,
-        112,
-        224,
-        140
-      ],
-      "accounts": [
-        {
-          "name": "authority",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "token_program"
-        },
-        {
-          "name": "mint",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "token_info",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  116,
-                  111,
-                  107,
-                  101,
-                  110,
-                  95,
-                  105,
-                  110,
-                  102,
-                  111
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "mint"
-              }
-            ]
-          }
-        },
-        {
-          "name": "authority_token_account",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "account",
-                "path": "authority"
-              },
-              {
-                "kind": "account",
-                "path": "token_program"
-              },
-              {
-                "kind": "account",
-                "path": "mint"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                140,
-                151,
-                37,
-                143,
-                78,
-                36,
-                137,
-                241,
-                187,
-                61,
-                16,
-                41,
-                20,
-                142,
-                13,
-                131,
-                11,
-                90,
-                19,
-                153,
-                218,
-                255,
-                16,
-                132,
-                4,
-                142,
-                123,
-                216,
-                219,
-                233,
-                248,
-                89
-              ]
-            }
-          }
-        },
-        {
-          "name": "associated_token_program",
-          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "name",
-          "type": "string"
-        },
-        {
-          "name": "symbol",
-          "type": "string"
-        },
-        {
-          "name": "decimals",
-          "type": "u8"
-        },
-        {
-          "name": "initial_supply",
-          "type": "u64"
-        }
-      ]
-    },
-    {
-      "name": "get_token_info",
-      "discriminator": [
-        31,
-        69,
-        129,
-        111,
-        81,
-        207,
-        157,
-        137
-      ],
-      "accounts": [
-        {
-          "name": "mint"
-        },
-        {
-          "name": "token_info",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  116,
-                  111,
-                  107,
-                  101,
-                  110,
-                  95,
-                  105,
-                  110,
-                  102,
-                  111
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "mint"
-              }
-            ]
-          }
-        }
-      ],
-      "args": []
-    },
-    {
-      "name": "initialize_config",
-      "discriminator": [
-        208,
-        127,
-        21,
-        1,
-        194,
-        190,
-        196,
-        70
-      ],
-      "accounts": [
-        {
-          "name": "admin",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "config",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  99,
-                  111,
-                  110,
-                  102,
-                  105,
-                  103
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "protocol_fee_share_bps",
-          "type": "u16"
-        }
-      ]
-    },
-    {
-      "name": "remove_liquidity",
-      "discriminator": [
-        80,
-        85,
-        209,
-        72,
-        24,
-        206,
-        177,
-        108
-      ],
-      "accounts": [
-        {
-          "name": "user",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "token_program_a"
-        },
-        {
-          "name": "token_program_b"
-        },
-        {
-          "name": "token_program_lp"
-        },
-        {
-          "name": "pool",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  111,
-                  111,
-                  108
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "pool.mint_a",
-                "account": "Pool"
-              },
-              {
-                "kind": "account",
-                "path": "pool.mint_b",
-                "account": "Pool"
-              }
-            ]
-          }
-        },
-        {
-          "name": "pool_authority",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  111,
-                  111,
-                  108,
-                  95,
-                  97,
-                  117,
-                  116,
-                  104,
-                  111,
-                  114,
-                  105,
-                  116,
-                  121
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "pool"
-              }
-            ]
-          }
-        },
-        {
-          "name": "mint_a"
-        },
-        {
-          "name": "mint_b"
-        },
-        {
-          "name": "vault_a",
-          "writable": true
-        },
-        {
-          "name": "vault_b",
-          "writable": true
-        },
-        {
-          "name": "lp_mint",
-          "writable": true
-        },
-        {
-          "name": "user_token_a",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "account",
-                "path": "user"
-              },
-              {
-                "kind": "account",
-                "path": "token_program_a"
-              },
-              {
-                "kind": "account",
-                "path": "mint_a"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                140,
-                151,
-                37,
-                143,
-                78,
-                36,
-                137,
-                241,
-                187,
-                61,
-                16,
-                41,
-                20,
-                142,
-                13,
-                131,
-                11,
-                90,
-                19,
-                153,
-                218,
-                255,
-                16,
-                132,
-                4,
-                142,
-                123,
-                216,
-                219,
-                233,
-                248,
-                89
-              ]
-            }
-          }
-        },
-        {
-          "name": "user_token_b",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "account",
-                "path": "user"
-              },
-              {
-                "kind": "account",
-                "path": "token_program_b"
-              },
-              {
-                "kind": "account",
-                "path": "mint_b"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                140,
-                151,
-                37,
-                143,
-                78,
-                36,
-                137,
-                241,
-                187,
-                61,
-                16,
-                41,
-                20,
-                142,
-                13,
-                131,
-                11,
-                90,
-                19,
-                153,
-                218,
-                255,
-                16,
-                132,
-                4,
-                142,
-                123,
-                216,
-                219,
-                233,
-                248,
-                89
-              ]
-            }
-          }
-        },
-        {
-          "name": "user_lp",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "account",
-                "path": "user"
-              },
-              {
-                "kind": "account",
-                "path": "token_program_lp"
-              },
-              {
-                "kind": "account",
-                "path": "lp_mint"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                140,
-                151,
-                37,
-                143,
-                78,
-                36,
-                137,
-                241,
-                187,
-                61,
-                16,
-                41,
-                20,
-                142,
-                13,
-                131,
-                11,
-                90,
-                19,
-                153,
-                218,
-                255,
-                16,
-                132,
-                4,
-                142,
-                123,
-                216,
-                219,
-                233,
-                248,
-                89
-              ]
-            }
-          }
-        },
-        {
-          "name": "token_mint"
-        },
-        {
-          "name": "sell_ledger",
-          "writable": true
-        },
-        {
-          "name": "associated_token_program",
-          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "lp_amount",
-          "type": "u64"
-        },
-        {
-          "name": "min_a",
-          "type": "u64"
-        },
-        {
-          "name": "min_b",
-          "type": "u64"
-        }
-      ]
-    },
-    {
-      "name": "swap",
-      "discriminator": [
-        248,
-        198,
-        158,
-        145,
-        225,
-        117,
-        135,
-        200
-      ],
-      "accounts": [
-        {
-          "name": "user",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "token_program_a"
-        },
-        {
-          "name": "token_program_b"
-        },
-        {
-          "name": "pool",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  111,
-                  111,
-                  108
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "pool.mint_a",
-                "account": "Pool"
-              },
-              {
-                "kind": "account",
-                "path": "pool.mint_b",
-                "account": "Pool"
-              }
-            ]
-          }
-        },
-        {
-          "name": "pool_authority",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  111,
-                  111,
-                  108,
-                  95,
-                  97,
-                  117,
-                  116,
-                  104,
-                  111,
-                  114,
-                  105,
-                  116,
-                  121
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "pool"
-              }
-            ]
-          }
-        },
-        {
-          "name": "mint_a"
-        },
-        {
-          "name": "mint_b"
-        },
-        {
-          "name": "vault_a",
-          "writable": true
-        },
-        {
-          "name": "vault_b",
-          "writable": true
-        },
-        {
-          "name": "user_token_a",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "account",
-                "path": "user"
-              },
-              {
-                "kind": "account",
-                "path": "token_program_a"
-              },
-              {
-                "kind": "account",
-                "path": "mint_a"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                140,
-                151,
-                37,
-                143,
-                78,
-                36,
-                137,
-                241,
-                187,
-                61,
-                16,
-                41,
-                20,
-                142,
-                13,
-                131,
-                11,
-                90,
-                19,
-                153,
-                218,
-                255,
-                16,
-                132,
-                4,
-                142,
-                123,
-                216,
-                219,
-                233,
-                248,
-                89
-              ]
-            }
-          }
-        },
-        {
-          "name": "user_token_b",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "account",
-                "path": "user"
-              },
-              {
-                "kind": "account",
-                "path": "token_program_b"
-              },
-              {
-                "kind": "account",
-                "path": "mint_b"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                140,
-                151,
-                37,
-                143,
-                78,
-                36,
-                137,
-                241,
-                187,
-                61,
-                16,
-                41,
-                20,
-                142,
-                13,
-                131,
-                11,
-                90,
-                19,
-                153,
-                218,
-                255,
-                16,
-                132,
-                4,
-                142,
-                123,
-                216,
-                219,
-                233,
-                248,
-                89
-              ]
-            }
-          }
-        },
-        {
-          "name": "token_mint"
-        },
-        {
-          "name": "sell_ledger",
-          "writable": true
-        },
-        {
-          "name": "associated_token_program",
-          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "amount_in",
-          "type": "u64"
-        },
-        {
-          "name": "min_out",
-          "type": "u64"
-        },
-        {
-          "name": "a_to_b",
-          "type": "bool"
-        }
-      ]
-    },
-    {
-      "name": "withdraw_protocol_fees",
-      "discriminator": [
-        11,
-        68,
-        165,
-        98,
-        18,
-        208,
-        134,
-        73
-      ],
-      "accounts": [
-        {
-          "name": "admin",
-          "writable": true,
-          "signer": true,
-          "relations": [
-            "config"
-          ]
-        },
-        {
-          "name": "config",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  99,
-                  111,
-                  110,
-                  102,
-                  105,
-                  103
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "name": "token_program_a"
-        },
-        {
-          "name": "token_program_b"
-        },
-        {
-          "name": "pool",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  111,
-                  111,
-                  108
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "pool.mint_a",
-                "account": "Pool"
-              },
-              {
-                "kind": "account",
-                "path": "pool.mint_b",
-                "account": "Pool"
-              }
-            ]
-          }
-        },
-        {
-          "name": "pool_authority",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  111,
-                  111,
-                  108,
-                  95,
-                  97,
-                  117,
-                  116,
-                  104,
-                  111,
-                  114,
-                  105,
-                  116,
-                  121
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "pool"
-              }
-            ]
-          }
-        },
-        {
-          "name": "mint_a"
-        },
-        {
-          "name": "mint_b"
-        },
-        {
-          "name": "vault_a",
-          "writable": true
-        },
-        {
-          "name": "vault_b",
-          "writable": true
-        },
-        {
-          "name": "admin_token_a",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "account",
-                "path": "admin"
-              },
-              {
-                "kind": "account",
-                "path": "token_program_a"
-              },
-              {
-                "kind": "account",
-                "path": "mint_a"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                140,
-                151,
-                37,
-                143,
-                78,
-                36,
-                137,
-                241,
-                187,
-                61,
-                16,
-                41,
-                20,
-                142,
-                13,
-                131,
-                11,
-                90,
-                19,
-                153,
-                218,
-                255,
-                16,
-                132,
-                4,
-                142,
-                123,
-                216,
-                219,
-                233,
-                248,
-                89
-              ]
-            }
-          }
-        },
-        {
-          "name": "admin_token_b",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "account",
-                "path": "admin"
-              },
-              {
-                "kind": "account",
-                "path": "token_program_b"
-              },
-              {
-                "kind": "account",
-                "path": "mint_b"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                140,
-                151,
-                37,
-                143,
-                78,
-                36,
-                137,
-                241,
-                187,
-                61,
-                16,
-                41,
-                20,
-                142,
-                13,
-                131,
-                11,
-                90,
-                19,
-                153,
-                218,
-                255,
-                16,
-                132,
-                4,
-                142,
-                123,
-                216,
-                219,
-                233,
-                248,
-                89
-              ]
-            }
-          }
-        },
-        {
-          "name": "associated_token_program",
-          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "amount_a",
-          "type": "u64"
-        },
-        {
-          "name": "amount_b",
-          "type": "u64"
-        }
-      ]
-    }
-  ],
-  "accounts": [
-    {
-      "name": "Config",
-      "discriminator": [
-        155,
-        12,
-        170,
-        224,
-        30,
-        250,
-        204,
-        130
-      ]
-    },
-    {
-      "name": "Pool",
-      "discriminator": [
-        241,
-        154,
-        109,
-        4,
-        17,
-        177,
-        109,
-        188
-      ]
-    },
-    {
-      "name": "TokenInfo",
-      "discriminator": [
-        109,
-        162,
-        52,
-        125,
-        77,
-        166,
-        37,
-        202
-      ]
-    },
-    {
-      "name": "SellLedger",
-      "discriminator": [
-        39,
-        158,
-        15,
-        176,
-        55,
-        111,
-        173,
-        149
-      ]
-    }
-  ],
-  "errors": [
-    {
-      "code": 6000,
-      "name": "InvalidFee",
-      "msg": "Fee must be between 0 and 10000 bps"
-    },
-    {
-      "code": 6001,
-      "name": "InvalidMintOrder",
-      "msg": "mint_a must be less than mint_b"
-    },
-    {
-      "code": 6002,
-      "name": "InvalidAmount",
-      "msg": "Amount must be greater than zero"
-    },
-    {
-      "code": 6003,
-      "name": "Slippage",
-      "msg": "Slippage limit exceeded"
-    },
-    {
-      "code": 6004,
-      "name": "InsufficientLiquidity",
-      "msg": "Pool has no liquidity"
-    },
-    {
-      "code": 6005,
-      "name": "InsufficientInitialLiquidity",
-      "msg": "First deposit must exceed the minimum liquidity lock"
-    },
-    {
-      "code": 6006,
-      "name": "MathOverflow",
-      "msg": "Math overflow"
-    },
-    {
-      "code": 6007,
-      "name": "MetadataTooLong",
-      "msg": "Name or symbol too long"
-    },
-    {
-      "code": 6008,
-      "name": "InvalidMint",
-      "msg": "Invalid mint account"
-    },
-    {
-      "code": 6009,
-      "name": "TransferFeeNotSupported",
-      "msg": "Mints with the transfer fee extension are not supported"
-    },
-    {
-      "code": 6010,
-      "name": "InsufficientProtocolFees",
-      "msg": "Requested amount exceeds accrued protocol fees"
-    },
-    {
-      "code": 6011,
-      "name": "SellLimitExceeded",
-      "msg": "Sell limit exceeded: at most 10% of holdings can be sold per 24 hours"
-    },
-    {
-      "code": 6012,
-      "name": "InsufficientTreasury",
-      "msg": "Requested amount exceeds the treasury balance"
-    },
-    {
-      "code": 6013,
-      "name": "Unauthorized",
-      "msg": "Signer is not authorized for this action"
-    },
-    {
-      "code": 6014,
-      "name": "InvalidHookAccount",
-      "msg": "Transfer hook account does not match the expected address"
-    },
-    {
-      "code": 6015,
-      "name": "TransferRestricted",
-      "msg": "Tokens can only be bought from or sold to the pool, not transferred between wallets"
-    }
-  ],
-  "types": [
-    {
-      "name": "Config",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "admin",
-            "type": "pubkey"
-          },
-          {
-            "name": "protocol_fee_share_bps",
-            "type": "u16"
-          },
-          {
-            "name": "bump",
-            "type": "u8"
-          }
-        ]
-      }
-    },
-    {
-      "name": "Pool",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "mint_a",
-            "type": "pubkey"
-          },
-          {
-            "name": "mint_b",
-            "type": "pubkey"
-          },
-          {
-            "name": "vault_a",
-            "type": "pubkey"
-          },
-          {
-            "name": "vault_b",
-            "type": "pubkey"
-          },
-          {
-            "name": "lp_mint",
-            "type": "pubkey"
-          },
-          {
-            "name": "creator",
-            "type": "pubkey"
-          },
-          {
-            "name": "fee_bps",
-            "type": "u16"
-          },
-          {
-            "name": "protocol_fee_share_bps",
-            "type": "u16"
-          },
-          {
-            "name": "reserve_a",
-            "type": "u64"
-          },
-          {
-            "name": "reserve_b",
-            "type": "u64"
-          },
-          {
-            "name": "lp_supply",
-            "type": "u64"
-          },
-          {
-            "name": "protocol_fees_a",
-            "type": "u64"
-          },
-          {
-            "name": "protocol_fees_b",
-            "type": "u64"
-          },
-          {
-            "name": "bump",
-            "type": "u8"
-          },
-          {
-            "name": "authority_bump",
-            "type": "u8"
-          }
-        ]
-      }
-    },
-    {
-      "name": "TokenInfo",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "mint",
-            "type": "pubkey"
-          },
-          {
-            "name": "creator",
-            "type": "pubkey"
-          },
-          {
-            "name": "name",
-            "type": "string"
-          },
-          {
-            "name": "symbol",
-            "type": "string"
-          },
-          {
-            "name": "decimals",
-            "type": "u8"
-          },
-          {
-            "name": "bump",
-            "type": "u8"
-          }
-        ]
-      }
-    },
-    {
-      "name": "SellLedger",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "hours",
-            "type": {
-              "array": [
-                "i64",
-                24
-              ]
-            }
-          },
-          {
-            "name": "sold",
-            "type": {
-              "array": [
-                "u64",
-                24
-              ]
-            }
-          }
-        ]
-      }
-    }
-  ]
+"address":"6HhiSs8K89yZDTQ5QcQ8mgb5PmP3HyHj34vTkRaBPuPx",
+"metadata":{
+"name":"max",
+"version":"0.1.0",
+"spec":"0.1.0"
+},
+"instructions":[
+{
+"name":"add_liquidity",
+"discriminator":[
+181,
+157,
+89,
+67,
+143,
+182,
+52,
+72
+],
+"accounts":[
+{
+"name":"user",
+"writable":true,
+"signer":true
+},
+{
+"name":"token_program_a"
+},
+{
+"name":"token_program_b"
+},
+{
+"name":"token_program_lp"
+},
+{
+"name":"pool",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+112,
+111,
+111,
+108
+]
+},
+{
+"kind":"account",
+"path":"pool.mint_a",
+"account":"Pool"
+},
+{
+"kind":"account",
+"path":"pool.mint_b",
+"account":"Pool"
+}
+]
+}
+},
+{
+"name":"pool_authority",
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+112,
+111,
+111,
+108,
+95,
+97,
+117,
+116,
+104,
+111,
+114,
+105,
+116,
+121
+]
+},
+{
+"kind":"account",
+"path":"pool"
+}
+]
+}
+},
+{
+"name":"mint_a"
+},
+{
+"name":"mint_b"
+},
+{
+"name":"vault_a",
+"writable":true
+},
+{
+"name":"vault_b",
+"writable":true
+},
+{
+"name":"lp_mint",
+"writable":true
+},
+{
+"name":"user_token_a",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"account",
+"path":"user"
+},
+{
+"kind":"account",
+"path":"token_program_a"
+},
+{
+"kind":"account",
+"path":"mint_a"
+}
+],
+"program":{
+"kind":"const",
+"value":[
+140,
+151,
+37,
+143,
+78,
+36,
+137,
+241,
+187,
+61,
+16,
+41,
+20,
+142,
+13,
+131,
+11,
+90,
+19,
+153,
+218,
+255,
+16,
+132,
+4,
+142,
+123,
+216,
+219,
+233,
+248,
+89
+]
+}
+}
+},
+{
+"name":"user_token_b",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"account",
+"path":"user"
+},
+{
+"kind":"account",
+"path":"token_program_b"
+},
+{
+"kind":"account",
+"path":"mint_b"
+}
+],
+"program":{
+"kind":"const",
+"value":[
+140,
+151,
+37,
+143,
+78,
+36,
+137,
+241,
+187,
+61,
+16,
+41,
+20,
+142,
+13,
+131,
+11,
+90,
+19,
+153,
+218,
+255,
+16,
+132,
+4,
+142,
+123,
+216,
+219,
+233,
+248,
+89
+]
+}
+}
+},
+{
+"name":"user_lp",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"account",
+"path":"user"
+},
+{
+"kind":"account",
+"path":"token_program_lp"
+},
+{
+"kind":"account",
+"path":"lp_mint"
+}
+],
+"program":{
+"kind":"const",
+"value":[
+140,
+151,
+37,
+143,
+78,
+36,
+137,
+241,
+187,
+61,
+16,
+41,
+20,
+142,
+13,
+131,
+11,
+90,
+19,
+153,
+218,
+255,
+16,
+132,
+4,
+142,
+123,
+216,
+219,
+233,
+248,
+89
+]
+}
+}
+},
+{
+"name":"associated_token_program",
+"address":"ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+},
+{
+"name":"system_program",
+"address":"11111111111111111111111111111111"
+}
+],
+"args":[
+{
+"name":"amount_a",
+"type":"u64"
+},
+{
+"name":"amount_b",
+"type":"u64"
+},
+{
+"name":"min_lp",
+"type":"u64"
+}
+]
+},
+{
+"name":"buy",
+"discriminator":[
+102,
+6,
+61,
+18,
+1,
+218,
+235,
+234
+],
+"accounts":[
+{
+"name":"user",
+"writable":true,
+"signer":true
+},
+{
+"name":"mint"
+},
+{
+"name":"supply_authority",
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+115,
+117,
+112,
+112,
+108,
+121,
+95,
+97,
+117,
+116,
+104,
+111,
+114,
+105,
+116,
+121
+]
+},
+{
+"kind":"account",
+"path":"mint"
+}
+]
+}
+},
+{
+"name":"supply_vault",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+115,
+117,
+112,
+112,
+108,
+121,
+95,
+118,
+97,
+117,
+108,
+116
+]
+},
+{
+"kind":"account",
+"path":"mint"
+}
+]
+}
+},
+{
+"name":"user_vault_authority",
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+117,
+115,
+101,
+114,
+95,
+118,
+97,
+117,
+108,
+116,
+95,
+97,
+117,
+116,
+104,
+111,
+114,
+105,
+116,
+121
+]
+},
+{
+"kind":"account",
+"path":"mint"
+},
+{
+"kind":"account",
+"path":"user"
+}
+]
+}
+},
+{
+"name":"user_vault",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+117,
+115,
+101,
+114,
+95,
+118,
+97,
+117,
+108,
+116
+]
+},
+{
+"kind":"account",
+"path":"mint"
+},
+{
+"kind":"account",
+"path":"user"
+}
+]
+}
+},
+{
+"name":"user_position",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+117,
+115,
+101,
+114,
+95,
+112,
+111,
+115,
+105,
+116,
+105,
+111,
+110
+]
+},
+{
+"kind":"account",
+"path":"mint"
+},
+{
+"kind":"account",
+"path":"user"
+}
+]
+}
+},
+{
+"name":"sol_vault",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+115,
+111,
+108,
+95,
+118,
+97,
+117,
+108,
+116
+]
+},
+{
+"kind":"account",
+"path":"mint"
+}
+]
+}
+},
+{
+"name":"token_program"
+},
+{
+"name":"system_program",
+"address":"11111111111111111111111111111111"
+}
+],
+"args":[
+{
+"name":"amount",
+"type":"u64"
+}
+]
+},
+{
+"name":"create_pool",
+"discriminator":[
+233,
+146,
+209,
+142,
+207,
+104,
+64,
+188
+],
+"accounts":[
+{
+"name":"authority",
+"writable":true,
+"signer":true
+},
+{
+"name":"config",
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+99,
+111,
+110,
+102,
+105,
+103
+]
+}
+]
+}
+},
+{
+"name":"token_program_a"
+},
+{
+"name":"token_program_b"
+},
+{
+"name":"token_program_lp"
+},
+{
+"name":"mint_a"
+},
+{
+"name":"mint_b"
+},
+{
+"name":"pool",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+112,
+111,
+111,
+108
+]
+},
+{
+"kind":"account",
+"path":"mint_a"
+},
+{
+"kind":"account",
+"path":"mint_b"
+}
+]
+}
+},
+{
+"name":"pool_authority",
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+112,
+111,
+111,
+108,
+95,
+97,
+117,
+116,
+104,
+111,
+114,
+105,
+116,
+121
+]
+},
+{
+"kind":"account",
+"path":"pool"
+}
+]
+}
+},
+{
+"name":"vault_a",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+118,
+97,
+117,
+108,
+116,
+95,
+97
+]
+},
+{
+"kind":"account",
+"path":"pool"
+}
+]
+}
+},
+{
+"name":"vault_b",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+118,
+97,
+117,
+108,
+116,
+95,
+98
+]
+},
+{
+"kind":"account",
+"path":"pool"
+}
+]
+}
+},
+{
+"name":"lp_mint",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+108,
+112,
+95,
+109,
+105,
+110,
+116
+]
+},
+{
+"kind":"account",
+"path":"pool"
+}
+]
+}
+},
+{
+"name":"system_program",
+"address":"11111111111111111111111111111111"
+}
+],
+"args":[
+{
+"name":"fee_bps",
+"type":"u16"
+}
+]
+},
+{
+"name":"deploy_token",
+"discriminator":[
+144,
+104,
+20,
+192,
+18,
+112,
+224,
+140
+],
+"accounts":[
+{
+"name":"authority",
+"writable":true,
+"signer":true
+},
+{
+"name":"token_program"
+},
+{
+"name":"mint",
+"writable":true,
+"signer":true
+},
+{
+"name":"token_info",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+116,
+111,
+107,
+101,
+110,
+95,
+105,
+110,
+102,
+111
+]
+},
+{
+"kind":"account",
+"path":"mint"
+}
+]
+}
+},
+{
+"name":"authority_token_account",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"account",
+"path":"authority"
+},
+{
+"kind":"account",
+"path":"token_program"
+},
+{
+"kind":"account",
+"path":"mint"
+}
+],
+"program":{
+"kind":"const",
+"value":[
+140,
+151,
+37,
+143,
+78,
+36,
+137,
+241,
+187,
+61,
+16,
+41,
+20,
+142,
+13,
+131,
+11,
+90,
+19,
+153,
+218,
+255,
+16,
+132,
+4,
+142,
+123,
+216,
+219,
+233,
+248,
+89
+]
+}
+}
+},
+{
+"name":"associated_token_program",
+"address":"ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+},
+{
+"name":"system_program",
+"address":"11111111111111111111111111111111"
+}
+],
+"args":[
+{
+"name":"name",
+"type":"string"
+},
+{
+"name":"symbol",
+"type":"string"
+},
+{
+"name":"decimals",
+"type":"u8"
+},
+{
+"name":"initial_supply",
+"type":"u64"
+}
+]
+},
+{
+"name":"deploy_token_v2",
+"discriminator":[
+102,
+35,
+177,
+220,
+107,
+63,
+120,
+222
+],
+"accounts":[
+{
+"name":"payer",
+"writable":true,
+"signer":true
+},
+{
+"name":"mint",
+"writable":true
+},
+{
+"name":"token_v2_metadata",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+116,
+111,
+107,
+101,
+110,
+95,
+118,
+50,
+95,
+109,
+101,
+116,
+97,
+100,
+97,
+116,
+97
+]
+},
+{
+"kind":"account",
+"path":"mint"
+}
+]
+}
+},
+{
+"name":"system_program",
+"address":"11111111111111111111111111111111"
+}
+],
+"args":[
+{
+"name":"name",
+"type":"string"
+},
+{
+"name":"symbol",
+"type":"string"
+},
+{
+"name":"decimals",
+"type":"u8"
+}
+]
+},
+{
+"name":"fund_sol_vault",
+"discriminator":[
+107,
+44,
+114,
+228,
+125,
+3,
+223,
+197
+],
+"accounts":[
+{
+"name":"admin",
+"writable":true,
+"signer":true
+},
+{
+"name":"mint"
+},
+{
+"name":"sol_vault",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+115,
+111,
+108,
+95,
+118,
+97,
+117,
+108,
+116
+]
+},
+{
+"kind":"account",
+"path":"mint"
+}
+]
+}
+},
+{
+"name":"system_program",
+"address":"11111111111111111111111111111111"
+}
+],
+"args":[
+{
+"name":"amount",
+"type":"u64"
+}
+]
+},
+{
+"name":"get_token_info",
+"discriminator":[
+31,
+69,
+129,
+111,
+81,
+207,
+157,
+137
+],
+"accounts":[
+{
+"name":"mint"
+},
+{
+"name":"token_info",
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+116,
+111,
+107,
+101,
+110,
+95,
+105,
+110,
+102,
+111
+]
+},
+{
+"kind":"account",
+"path":"mint"
+}
+]
+}
+}
+],
+"args":[]
+},
+{
+"name":"initialize_config",
+"discriminator":[
+208,
+127,
+21,
+1,
+194,
+190,
+196,
+70
+],
+"accounts":[
+{
+"name":"admin",
+"writable":true,
+"signer":true
+},
+{
+"name":"config",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+99,
+111,
+110,
+102,
+105,
+103
+]
+}
+]
+}
+},
+{
+"name":"system_program",
+"address":"11111111111111111111111111111111"
+}
+],
+"args":[
+{
+"name":"protocol_fee_share_bps",
+"type":"u16"
+}
+]
+},
+{
+"name":"initialize_supply",
+"discriminator":[
+244,
+62,
+108,
+228,
+198,
+196,
+3,
+226
+],
+"accounts":[
+{
+"name":"admin",
+"writable":true,
+"signer":true
+},
+{
+"name":"mint",
+"writable":true
+},
+{
+"name":"supply_authority",
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+115,
+117,
+112,
+112,
+108,
+121,
+95,
+97,
+117,
+116,
+104,
+111,
+114,
+105,
+116,
+121
+]
+},
+{
+"kind":"account",
+"path":"mint"
+}
+]
+}
+},
+{
+"name":"supply_vault",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+115,
+117,
+112,
+112,
+108,
+121,
+95,
+118,
+97,
+117,
+108,
+116
+]
+},
+{
+"kind":"account",
+"path":"mint"
+}
+]
+}
+},
+{
+"name":"token_program"
+},
+{
+"name":"system_program",
+"address":"11111111111111111111111111111111"
+}
+],
+"args":[
+{
+"name":"total_supply",
+"type":"u64"
+}
+]
+},
+{
+"name":"remove_liquidity",
+"discriminator":[
+80,
+85,
+209,
+72,
+24,
+206,
+177,
+108
+],
+"accounts":[
+{
+"name":"user",
+"writable":true,
+"signer":true
+},
+{
+"name":"token_program_a"
+},
+{
+"name":"token_program_b"
+},
+{
+"name":"token_program_lp"
+},
+{
+"name":"pool",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+112,
+111,
+111,
+108
+]
+},
+{
+"kind":"account",
+"path":"pool.mint_a",
+"account":"Pool"
+},
+{
+"kind":"account",
+"path":"pool.mint_b",
+"account":"Pool"
+}
+]
+}
+},
+{
+"name":"pool_authority",
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+112,
+111,
+111,
+108,
+95,
+97,
+117,
+116,
+104,
+111,
+114,
+105,
+116,
+121
+]
+},
+{
+"kind":"account",
+"path":"pool"
+}
+]
+}
+},
+{
+"name":"mint_a"
+},
+{
+"name":"mint_b"
+},
+{
+"name":"vault_a",
+"writable":true
+},
+{
+"name":"vault_b",
+"writable":true
+},
+{
+"name":"lp_mint",
+"writable":true
+},
+{
+"name":"user_token_a",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"account",
+"path":"user"
+},
+{
+"kind":"account",
+"path":"token_program_a"
+},
+{
+"kind":"account",
+"path":"mint_a"
+}
+],
+"program":{
+"kind":"const",
+"value":[
+140,
+151,
+37,
+143,
+78,
+36,
+137,
+241,
+187,
+61,
+16,
+41,
+20,
+142,
+13,
+131,
+11,
+90,
+19,
+153,
+218,
+255,
+16,
+132,
+4,
+142,
+123,
+216,
+219,
+233,
+248,
+89
+]
+}
+}
+},
+{
+"name":"user_token_b",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"account",
+"path":"user"
+},
+{
+"kind":"account",
+"path":"token_program_b"
+},
+{
+"kind":"account",
+"path":"mint_b"
+}
+],
+"program":{
+"kind":"const",
+"value":[
+140,
+151,
+37,
+143,
+78,
+36,
+137,
+241,
+187,
+61,
+16,
+41,
+20,
+142,
+13,
+131,
+11,
+90,
+19,
+153,
+218,
+255,
+16,
+132,
+4,
+142,
+123,
+216,
+219,
+233,
+248,
+89
+]
+}
+}
+},
+{
+"name":"user_lp",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"account",
+"path":"user"
+},
+{
+"kind":"account",
+"path":"token_program_lp"
+},
+{
+"kind":"account",
+"path":"lp_mint"
+}
+],
+"program":{
+"kind":"const",
+"value":[
+140,
+151,
+37,
+143,
+78,
+36,
+137,
+241,
+187,
+61,
+16,
+41,
+20,
+142,
+13,
+131,
+11,
+90,
+19,
+153,
+218,
+255,
+16,
+132,
+4,
+142,
+123,
+216,
+219,
+233,
+248,
+89
+]
+}
+}
+},
+{
+"name":"associated_token_program",
+"address":"ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+},
+{
+"name":"system_program",
+"address":"11111111111111111111111111111111"
+}
+],
+"args":[
+{
+"name":"lp_amount",
+"type":"u64"
+},
+{
+"name":"min_a",
+"type":"u64"
+},
+{
+"name":"min_b",
+"type":"u64"
+}
+]
+},
+{
+"name":"sell",
+"discriminator":[
+51,
+230,
+133,
+164,
+1,
+127,
+131,
+173
+],
+"accounts":[
+{
+"name":"user",
+"writable":true,
+"signer":true
+},
+{
+"name":"mint"
+},
+{
+"name":"user_vault_authority",
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+117,
+115,
+101,
+114,
+95,
+118,
+97,
+117,
+108,
+116,
+95,
+97,
+117,
+116,
+104,
+111,
+114,
+105,
+116,
+121
+]
+},
+{
+"kind":"account",
+"path":"mint"
+},
+{
+"kind":"account",
+"path":"user"
+}
+]
+}
+},
+{
+"name":"user_vault",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+117,
+115,
+101,
+114,
+95,
+118,
+97,
+117,
+108,
+116
+]
+},
+{
+"kind":"account",
+"path":"mint"
+},
+{
+"kind":"account",
+"path":"user"
+}
+]
+}
+},
+{
+"name":"user_position",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+117,
+115,
+101,
+114,
+95,
+112,
+111,
+115,
+105,
+116,
+105,
+111,
+110
+]
+},
+{
+"kind":"account",
+"path":"mint"
+},
+{
+"kind":"account",
+"path":"user"
+}
+]
+}
+},
+{
+"name":"sol_vault",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+115,
+111,
+108,
+95,
+118,
+97,
+117,
+108,
+116
+]
+},
+{
+"kind":"account",
+"path":"mint"
+}
+]
+}
+},
+{
+"name":"supply_vault",
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+115,
+117,
+112,
+112,
+108,
+121,
+95,
+118,
+97,
+117,
+108,
+116
+]
+},
+{
+"kind":"account",
+"path":"mint"
+}
+]
+}
+},
+{
+"name":"destination_vault",
+"writable":true
+},
+{
+"name":"token_program"
+},
+{
+"name":"system_program",
+"address":"11111111111111111111111111111111"
+}
+],
+"args":[
+{
+"name":"amount",
+"type":"u64"
+}
+]
+},
+{
+"name":"swap",
+"discriminator":[
+248,
+198,
+158,
+145,
+225,
+117,
+135,
+200
+],
+"accounts":[
+{
+"name":"user",
+"writable":true,
+"signer":true
+},
+{
+"name":"token_program_a"
+},
+{
+"name":"token_program_b"
+},
+{
+"name":"token_program_lp"
+},
+{
+"name":"pool",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+112,
+111,
+111,
+108
+]
+},
+{
+"kind":"account",
+"path":"pool.mint_a",
+"account":"Pool"
+},
+{
+"kind":"account",
+"path":"pool.mint_b",
+"account":"Pool"
+}
+]
+}
+},
+{
+"name":"pool_authority",
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+112,
+111,
+111,
+108,
+95,
+97,
+117,
+116,
+104,
+111,
+114,
+105,
+116,
+121
+]
+},
+{
+"kind":"account",
+"path":"pool"
+}
+]
+}
+},
+{
+"name":"mint_a"
+},
+{
+"name":"mint_b"
+},
+{
+"name":"vault_a",
+"writable":true
+},
+{
+"name":"vault_b",
+"writable":true
+},
+{
+"name":"lp_mint",
+"writable":true
+},
+{
+"name":"user_token_a",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"account",
+"path":"user"
+},
+{
+"kind":"account",
+"path":"token_program_a"
+},
+{
+"kind":"account",
+"path":"mint_a"
+}
+],
+"program":{
+"kind":"const",
+"value":[
+140,
+151,
+37,
+143,
+78,
+36,
+137,
+241,
+187,
+61,
+16,
+41,
+20,
+142,
+13,
+131,
+11,
+90,
+19,
+153,
+218,
+255,
+16,
+132,
+4,
+142,
+123,
+216,
+219,
+233,
+248,
+89
+]
+}
+}
+},
+{
+"name":"user_token_b",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"account",
+"path":"user"
+},
+{
+"kind":"account",
+"path":"token_program_b"
+},
+{
+"kind":"account",
+"path":"mint_b"
+}
+],
+"program":{
+"kind":"const",
+"value":[
+140,
+151,
+37,
+143,
+78,
+36,
+137,
+241,
+187,
+61,
+16,
+41,
+20,
+142,
+13,
+131,
+11,
+90,
+19,
+153,
+218,
+255,
+16,
+132,
+4,
+142,
+123,
+216,
+219,
+233,
+248,
+89
+]
+}
+}
+},
+{
+"name":"user_lp",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"account",
+"path":"user"
+},
+{
+"kind":"account",
+"path":"token_program_lp"
+},
+{
+"kind":"account",
+"path":"lp_mint"
+}
+],
+"program":{
+"kind":"const",
+"value":[
+140,
+151,
+37,
+143,
+78,
+36,
+137,
+241,
+187,
+61,
+16,
+41,
+20,
+142,
+13,
+131,
+11,
+90,
+19,
+153,
+218,
+255,
+16,
+132,
+4,
+142,
+123,
+216,
+219,
+233,
+248,
+89
+]
+}
+}
+},
+{
+"name":"associated_token_program",
+"address":"ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+},
+{
+"name":"system_program",
+"address":"11111111111111111111111111111111"
+}
+],
+"args":[
+{
+"name":"amount_in",
+"type":"u64"
+},
+{
+"name":"min_out",
+"type":"u64"
+},
+{
+"name":"a_to_b",
+"type":"bool"
+}
+]
+},
+{
+"name":"transfer_with_window",
+"discriminator":[
+1,
+53,
+46,
+128,
+237,
+183,
+231,
+236
+],
+"accounts":[
+{
+"name":"sender",
+"writable":true,
+"signer":true
+},
+{
+"name":"window_account",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+119,
+105,
+110,
+100,
+111,
+119
+]
+},
+{
+"kind":"account",
+"path":"sender"
+}
+]
+}
+},
+{
+"name":"system_program",
+"address":"11111111111111111111111111111111"
+}
+],
+"args":[
+{
+"name":"amount",
+"type":"u64"
+}
+]
+},
+{
+"name":"withdraw_protocol_fees",
+"discriminator":[
+11,
+68,
+165,
+98,
+18,
+208,
+134,
+73
+],
+"accounts":[
+{
+"name":"admin",
+"writable":true,
+"signer":true,
+"relations":[
+"config"
+]
+},
+{
+"name":"config",
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+99,
+111,
+110,
+102,
+105,
+103
+]
+}
+]
+}
+},
+{
+"name":"token_program_a"
+},
+{
+"name":"token_program_b"
+},
+{
+"name":"pool",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+112,
+111,
+111,
+108
+]
+},
+{
+"kind":"account",
+"path":"pool.mint_a",
+"account":"Pool"
+},
+{
+"kind":"account",
+"path":"pool.mint_b",
+"account":"Pool"
+}
+]
+}
+},
+{
+"name":"pool_authority",
+"pda":{
+"seeds":[
+{
+"kind":"const",
+"value":[
+112,
+111,
+111,
+108,
+95,
+97,
+117,
+116,
+104,
+111,
+114,
+105,
+116,
+121
+]
+},
+{
+"kind":"account",
+"path":"pool"
+}
+]
+}
+},
+{
+"name":"mint_a"
+},
+{
+"name":"mint_b"
+},
+{
+"name":"vault_a",
+"writable":true
+},
+{
+"name":"vault_b",
+"writable":true
+},
+{
+"name":"admin_token_a",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"account",
+"path":"admin"
+},
+{
+"kind":"account",
+"path":"token_program_a"
+},
+{
+"kind":"account",
+"path":"mint_a"
+}
+],
+"program":{
+"kind":"const",
+"value":[
+140,
+151,
+37,
+143,
+78,
+36,
+137,
+241,
+187,
+61,
+16,
+41,
+20,
+142,
+13,
+131,
+11,
+90,
+19,
+153,
+218,
+255,
+16,
+132,
+4,
+142,
+123,
+216,
+219,
+233,
+248,
+89
+]
+}
+}
+},
+{
+"name":"admin_token_b",
+"writable":true,
+"pda":{
+"seeds":[
+{
+"kind":"account",
+"path":"admin"
+},
+{
+"kind":"account",
+"path":"token_program_b"
+},
+{
+"kind":"account",
+"path":"mint_b"
+}
+],
+"program":{
+"kind":"const",
+"value":[
+140,
+151,
+37,
+143,
+78,
+36,
+137,
+241,
+187,
+61,
+16,
+41,
+20,
+142,
+13,
+131,
+11,
+90,
+19,
+153,
+218,
+255,
+16,
+132,
+4,
+142,
+123,
+216,
+219,
+233,
+248,
+89
+]
+}
+}
+},
+{
+"name":"associated_token_program",
+"address":"ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+},
+{
+"name":"system_program",
+"address":"11111111111111111111111111111111"
+}
+],
+"args":[
+{
+"name":"amount_a",
+"type":"u64"
+},
+{
+"name":"amount_b",
+"type":"u64"
+}
+]
+}
+],
+"accounts":[
+{
+"name":"Config",
+"discriminator":[
+155,
+12,
+170,
+224,
+30,
+250,
+204,
+130
+]
+},
+{
+"name":"Pool",
+"discriminator":[
+241,
+154,
+109,
+4,
+17,
+177,
+109,
+188
+]
+},
+{
+"name":"TokenInfo",
+"discriminator":[
+109,
+162,
+52,
+125,
+77,
+166,
+37,
+202
+]
+},
+{
+"name":"TokenV2Metadata",
+"discriminator":[
+137,
+250,
+20,
+58,
+102,
+213,
+21,
+200
+]
+},
+{
+"name":"UserPosition",
+"discriminator":[
+251,
+248,
+209,
+245,
+83,
+234,
+17,
+27
+]
+}
+],
+"errors":[
+{
+"code":6000,
+"name":"SellLimitExceeded",
+"msg":"Sell amount exceeds 10% of current holdings"
+},
+{
+"code":6001,
+"name":"Overflow",
+"msg":"Arithmetic overflow"
+},
+{
+"code":6002,
+"name":"Underflow",
+"msg":"Arithmetic underflow"
+},
+{
+"code":6003,
+"name":"UnauthorizedTransfer",
+"msg":"Only program-controlled vaults may transfer this token"
+},
+{
+"code":6004,
+"name":"IsNotCurrentlyTransferring",
+"msg":"The token is not currently transferring"
+},
+{
+"code":6005,
+"name":"InsufficientInitialLiquidity",
+"msg":"InsufficientInitialLiquidity"
+},
+{
+"code":6006,
+"name":"InsufficientLiquidity",
+"msg":"InsufficientLiquidity"
+},
+{
+"code":6007,
+"name":"InsufficientProtocolFees",
+"msg":"InsufficientProtocolFees"
+},
+{
+"code":6008,
+"name":"InvalidAmount",
+"msg":"InvalidAmount"
+},
+{
+"code":6009,
+"name":"InvalidFee",
+"msg":"InvalidFee"
+},
+{
+"code":6010,
+"name":"InvalidMint",
+"msg":"InvalidMint"
+},
+{
+"code":6011,
+"name":"InvalidMintOrder",
+"msg":"InvalidMintOrder"
+},
+{
+"code":6012,
+"name":"MathOverflow",
+"msg":"Math overflow in calculation"
+},
+{
+"code":6013,
+"name":"MetadataTooLong",
+"msg":"MetadataTooLong"
+},
+{
+"code":6014,
+"name":"Slippage",
+"msg":"Slippage"
+},
+{
+"code":6015,
+"name":"TransferFeeNotSupported",
+"msg":"Token-2022 transfer fee extension is not supported"
+}
+],
+"types":[
+{
+"name":"Config",
+"type":{
+"kind":"struct",
+"fields":[
+{
+"name":"admin",
+"type":"pubkey"
+},
+{
+"name":"protocol_fee_share_bps",
+"type":"u16"
+},
+{
+"name":"bump",
+"type":"u8"
+}
+]
+}
+},
+{
+"name":"Pool",
+"type":{
+"kind":"struct",
+"fields":[
+{
+"name":"mint_a",
+"type":"pubkey"
+},
+{
+"name":"mint_b",
+"type":"pubkey"
+},
+{
+"name":"vault_a",
+"type":"pubkey"
+},
+{
+"name":"vault_b",
+"type":"pubkey"
+},
+{
+"name":"lp_mint",
+"type":"pubkey"
+},
+{
+"name":"creator",
+"type":"pubkey"
+},
+{
+"name":"fee_bps",
+"type":"u16"
+},
+{
+"name":"protocol_fee_share_bps",
+"type":"u16"
+},
+{
+"name":"reserve_a",
+"type":"u64"
+},
+{
+"name":"reserve_b",
+"type":"u64"
+},
+{
+"name":"lp_supply",
+"type":"u64"
+},
+{
+"name":"protocol_fees_a",
+"type":"u64"
+},
+{
+"name":"protocol_fees_b",
+"type":"u64"
+},
+{
+"name":"bump",
+"type":"u8"
+},
+{
+"name":"authority_bump",
+"type":"u8"
+}
+]
+}
+},
+{
+"name":"TokenInfo",
+"type":{
+"kind":"struct",
+"fields":[
+{
+"name":"mint",
+"type":"pubkey"
+},
+{
+"name":"creator",
+"type":"pubkey"
+},
+{
+"name":"name",
+"type":"string"
+},
+{
+"name":"symbol",
+"type":"string"
+},
+{
+"name":"decimals",
+"type":"u8"
+},
+{
+"name":"bump",
+"type":"u8"
+}
+]
+}
+},
+{
+"name":"TokenV2Metadata",
+"type":{
+"kind":"struct",
+"fields":[
+{
+"name":"name",
+"type":"string"
+},
+{
+"name":"symbol",
+"type":"string"
+},
+{
+"name":"decimals",
+"type":"u8"
+},
+{
+"name":"mint",
+"type":"pubkey"
+},
+{
+"name":"hook_program",
+"type":"pubkey"
+},
+{
+"name":"bump",
+"type":"u8"
+}
+]
+}
+},
+{
+"name":"UserPosition",
+"type":{
+"kind":"struct",
+"fields":[
+{
+"name":"user",
+"type":"pubkey"
+},
+{
+"name":"mint",
+"type":"pubkey"
+},
+{
+"name":"balance",
+"type":"u64"
+}
+]
+}
+}
+]
 }
