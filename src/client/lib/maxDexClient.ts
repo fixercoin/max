@@ -37,9 +37,7 @@ const SEED_VAULT_A = Buffer.from("vault_a");
 const SEED_VAULT_B = Buffer.from("vault_b");
 const SEED_LP_MINT = Buffer.from("lp_mint");
 const SEED_TOKEN_INFO = Buffer.from("token_info");
-const SEED_SELL_WINDOW = Buffer.from("sell_window");
 const SEED_SELL_LEDGER = Buffer.from("sell_ledger");
-const SEED_EXTRA_ACCOUNT_METAS = Buffer.from("extra-account-metas");
 
 const ATTACH_METADATA_ENDPOINT = "/api/attach-metadata";
 
@@ -50,7 +48,6 @@ const SIZE_MARGIN = 64;
 const RPC_BLOCKHASH_TIMEOUT_MS = 15000;
 const WALLET_SIGN_TIMEOUT_MS = 60000;
 
-/** Leaves room for tx fees + ATA rent (~0.01 SOL). */
 export const SOL_LIQUIDITY_BUFFER_LAMPORTS = 10_000_000;
 
 export type TokenStandard = "spl" | "spl2022";
@@ -198,8 +195,6 @@ export class MaxDexClient {
     throw new Error("Address is not owned by an SPL token program");
   }
 
-  // ---- timeout helpers ----
-
   private async getLatestBlockhashWithTimeout(
     commitment: "confirmed" | "finalized" = "confirmed",
     timeoutMs: number = RPC_BLOCKHASH_TIMEOUT_MS
@@ -259,8 +254,6 @@ export class MaxDexClient {
       throw new Error(`${JSON.stringify(sim.value.err)}\n${logs}`);
     }
   }
-
-  // ---- shared: sign + send with confirmed blockhash + retry ----
 
   private async getTransactionErrorMessage(error: any): Promise<string> {
     const message = error?.message || String(error);
@@ -398,7 +391,7 @@ export class MaxDexClient {
     return this.signAndSendWithRetry(tx, extraSigners);
   }
 
-  // ---- deployToken (TWO transactions) ----
+  // ---- deployToken ----
 
   async deployToken(
     name: string,
@@ -438,8 +431,6 @@ export class MaxDexClient {
         tokenProgram,
         mint: mintKeypair.publicKey,
         tokenInfo: getTokenInfoAddress(mintKeypair.publicKey),
-        // authorityTokenAccount is auto-derived by Anchor from PDA seeds
-        // [authority, token_program, mint] under the ATA program.
         associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
       } as any)
@@ -563,8 +554,6 @@ export class MaxDexClient {
       );
     }
   }
-
-  // ---- metadata ----
 
   private async fetchMetadataInstructions(
     mint: PublicKey,
@@ -782,8 +771,6 @@ export class MaxDexClient {
     };
   }
 
-  // ---- wrap SOL ----
-
   private async buildWrapSolInstructions(amountLamports: number): Promise<{
     instructions: TransactionInstruction[];
     wSolAta: PublicKey;
@@ -832,109 +819,45 @@ export class MaxDexClient {
     return wSolAta;
   }
 
+  /**
+   * The IDL for add_liquidity / swap / remove_liquidity / withdraw_protocol_fees
+   * does not declare any remaining accounts, and the program does not use
+   * Transfer Hook extra-account-metas. Return an empty list.
+   */
   private async buildPoolRemainingAccounts(
-    pool: PublicKey,
-    mintA: PublicKey,
-    mintB: PublicKey,
-    user: PublicKey
+    _pool: PublicKey,
+    _mintA: PublicKey,
+    _mintB: PublicKey,
+    _user: PublicKey
   ): Promise<AccountMeta[]> {
-    const programs = await Promise.all([
-      this.getTokenProgramId(mintA),
-      this.getTokenProgramId(mintB),
-    ]);
-    const hookedMints = [mintA, mintB].filter((_, i) =>
-      programs[i].equals(TOKEN_2022_PROGRAM_ID)
-    );
-    if (hookedMints.length === 0) return [];
-
-    const poolAuthority = getPoolAuthorityAddress(pool);
-    const metas = new Map<string, AccountMeta>();
-    const add = (pubkey: PublicKey, isWritable: boolean) => {
-      const key = pubkey.toBase58();
-      const existing = metas.get(key);
-      if (existing) existing.isWritable = existing.isWritable || isWritable;
-      else metas.set(key, { pubkey, isSigner: false, isWritable });
-    };
-    for (const mint of hookedMints) {
-      add(SEED_EXTRA_ACCOUNT_METAS, false);
-      add(
-        PublicKey.findProgramAddressSync(
-          [Buffer.from("extra-account-metas"), mint.toBuffer()],
-          DEX_PROGRAM_ID
-        )[0],
-        false
-      );
-      add(
-        PublicKey.findProgramAddressSync(
-          [Buffer.from("extra-account-metas"), poolAuthority.toBuffer()],
-          DEX_PROGRAM_ID
-        )[0],
-        false
-      );
-    }
-    add(poolAuthority, false);
-    add(SystemProgram.programId, false);
-    add(DEX_PROGRAM_ID, false);
-    return [...metas.values()];
+    return [];
   }
 
-  private async getTreasuryBalance(mint: PublicKey): Promise<bigint> {
-    const tokenProgram = await this.getTokenProgramId(mint);
-    const treasuryAta = getAssociatedTokenAddressSync(
-      mint,
-      PublicKey.findProgramAddressSync([Buffer.from("treasury"), mint.toBuffer()], DEX_PROGRAM_ID)[0],
-      true,
-      tokenProgram,
-      ASSOCIATED_TOKEN_PROGRAM_ID
-    );
-    const balance = await this.connection.getTokenAccountBalance(treasuryAta).catch(() => null);
-    return balance ? BigInt(balance.value.amount) : BigInt(0);
+  private async getTreasuryBalance(_mint: PublicKey): Promise<bigint> {
+    // The IDL does not declare a treasury account on deploy_token,
+    // add_liquidity, or seed_pool_from_treasury. The treasury branch is
+    // unreachable for this program version — return 0 so callers fall back
+    // to addLiquidity.
+    return BigInt(0);
   }
 
   private async buildSeedFromTreasuryIx(
-    mint: PublicKey,
-    poolAccounts: any,
-    amountToken: number,
-    amountSol: number,
-    minLp: number,
-    user: PublicKey,
-    remainingAccounts: AccountMeta[]
+    _mint: PublicKey,
+    _poolAccounts: any,
+    _amountToken: number,
+    _amountSol: number,
+    _minLp: number,
+    _user: PublicKey,
+    _remainingAccounts: AccountMeta[]
   ): Promise<TransactionInstruction> {
-    const treasury = PublicKey.findProgramAddressSync(
-      [Buffer.from("treasury"), mint.toBuffer()],
-      DEX_PROGRAM_ID
-    )[0];
-    const tokenProgram = await this.getTokenProgramId(mint);
-    return this.program.methods
-      .seedPoolFromTreasury(
-        new anchor.BN(amountToken),
-        new anchor.BN(amountSol),
-        new anchor.BN(minLp)
-      )
-      .accounts({
-        user,
-        ...poolAccounts,
-        treasuryTokenProgram: tokenProgram,
-        treasuryMint: mint,
-        tokenInfo: getTokenInfoAddress(mint),
-        treasury,
-        treasuryTokenAccount: getAssociatedTokenAddressSync(
-          mint,
-          treasury,
-          true,
-          tokenProgram,
-          ASSOCIATED_TOKEN_PROGRAM_ID
-        ),
-      } as any)
-      .remainingAccounts(remainingAccounts)
-      .instruction();
+    throw new Error("seed_pool_from_treasury is not available in this program");
   }
 
   /**
    * Creates a pool and seeds it with liquidity.
    *
-   * NOTE: `nonSolProgram` is resolved from the ACTUAL `nonSolMint` against the
-   * sorted `mintA`/`mintB`, not from `isSolA`/`isSolB`. The sorted
+   * `nonSolProgram` is resolved from the ACTUAL `nonSolMint` against the sorted
+   * `mintA`/`mintB`, not from `isSolA`/`isSolB`. The sorted
    * `tokenProgramA`/`tokenProgramB` correspond to the sorted mint order, so
    * matching them against the unsorted booleans produces the wrong token
    * program for the non-SOL token and the ATA instruction fails with
@@ -1001,7 +924,6 @@ export class MaxDexClient {
 
     const instructions: TransactionInstruction[] = [];
 
-    // Wrap SOL if one side is wSOL.
     if (isSolA) {
       const { instructions: wrapIxs } = await this.buildWrapSolInstructions(amountA);
       instructions.push(...wrapIxs);
@@ -1010,7 +932,6 @@ export class MaxDexClient {
       instructions.push(...wrapIxs);
     }
 
-    // ---- Ensure the user's ATA for the non-SOL token exists ----
     // Resolve nonSolProgram from the actual nonSolMint against the sorted
     // mintA/mintB — NOT from isSolA/isSolB against tokenProgramA/B.
     const nonSolMint = isSolA ? tokenB : tokenA;
@@ -1037,7 +958,6 @@ export class MaxDexClient {
       );
     }
 
-    // 1. createPool
     const createPoolIx = await this.program.methods
       .createPool(feeBps)
       .accounts({
@@ -1058,7 +978,6 @@ export class MaxDexClient {
       .instruction();
     instructions.push(createPoolIx);
 
-    // 2. addLiquidity — amounts must match pool's on-chain mint order.
     const sameOrder = tokenA.equals(mintA);
     const onChainAmountA = sameOrder ? amountA : amountB;
     const onChainAmountB = sameOrder ? amountB : amountA;
@@ -1078,44 +997,16 @@ export class MaxDexClient {
       userPublicKey
     );
 
-    const tokenMint = isSolA ? tokenB : tokenA;
-    const treasuryBalance =
-      isSolA || isSolB ? await this.getTreasuryBalance(tokenMint) : BigInt(0);
-
-    if (treasuryBalance > BigInt(0)) {
-      const tokenInfo = (await this.program.account.tokenInfo.fetch(
-        getTokenInfoAddress(tokenMint)
-      )) as any;
-      if (!tokenInfo.creator.equals(userPublicKey)) {
-        throw new Error("Only the token creator can seed this pool from the treasury");
-      }
-      const amountToken = isSolA ? amountB : amountA;
-      const amountSol = isSolA ? amountA : amountB;
-      if (BigInt(amountToken) > treasuryBalance) {
-        throw new Error("Token amount exceeds the treasury balance");
-      }
-      const seedIx = await this.buildSeedFromTreasuryIx(
-        tokenMint,
-        accounts,
-        amountToken,
-        amountSol,
-        minLp,
-        userPublicKey,
-        remainingAccounts
-      );
-      instructions.push(seedIx);
-    } else {
-      const addLiquidityIx = await this.program.methods
-        .addLiquidity(
-          new anchor.BN(onChainAmountA),
-          new anchor.BN(onChainAmountB),
-          new anchor.BN(minLp)
-        )
-        .accounts({ user: userPublicKey, ...accounts } as any)
-        .remainingAccounts(remainingAccounts)
-        .instruction();
-      instructions.push(addLiquidityIx);
-    }
+    const addLiquidityIx = await this.program.methods
+      .addLiquidity(
+        new anchor.BN(onChainAmountA),
+        new anchor.BN(onChainAmountB),
+        new anchor.BN(minLp)
+      )
+      .accounts({ user: userPublicKey, ...accounts } as any)
+      .remainingAccounts(remainingAccounts)
+      .instruction();
+    instructions.push(addLiquidityIx);
 
     const signatures = await this.sendInstructions(
       instructions,
