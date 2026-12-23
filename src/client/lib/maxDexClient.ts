@@ -37,7 +37,6 @@ const SEED_VAULT_A = Buffer.from("vault_a");
 const SEED_VAULT_B = Buffer.from("vault_b");
 const SEED_LP_MINT = Buffer.from("lp_mint");
 const SEED_TOKEN_INFO = Buffer.from("token_info");
-const SEED_TREASURY = Buffer.from("treasury");
 const SEED_SELL_WINDOW = Buffer.from("sell_window");
 const SEED_SELL_LEDGER = Buffer.from("sell_ledger");
 const SEED_EXTRA_ACCOUNT_METAS = Buffer.from("extra-account-metas");
@@ -99,18 +98,6 @@ export function getPoolAuthorityAddress(pool: PublicKey): PublicKey {
 
 export function getTokenInfoAddress(mint: PublicKey): PublicKey {
   return PublicKey.findProgramAddressSync([SEED_TOKEN_INFO, mint.toBuffer()], DEX_PROGRAM_ID)[0];
-}
-
-export function getTreasuryAddress(mint: PublicKey): PublicKey {
-  return PublicKey.findProgramAddressSync([SEED_TREASURY, mint.toBuffer()], DEX_PROGRAM_ID)[0];
-}
-
-export function getExtraAccountMetasAddress(mint: PublicKey): PublicKey {
-  return PublicKey.findProgramAddressSync([SEED_EXTRA_ACCOUNT_METAS, mint.toBuffer()], DEX_PROGRAM_ID)[0];
-}
-
-export function getSellWindowAddress(mint: PublicKey, owner: PublicKey): PublicKey {
-  return PublicKey.findProgramAddressSync([SEED_SELL_WINDOW, mint.toBuffer(), owner.toBuffer()], DEX_PROGRAM_ID)[0];
 }
 
 export function getSellLedgerAddress(mint: PublicKey, owner: PublicKey): PublicKey {
@@ -198,7 +185,6 @@ export class MaxDexClient {
     return this.connection;
   }
 
-  /** Current native SOL balance in lamports. */
   async getSolBalance(owner?: PublicKey): Promise<number> {
     const pk = owner ?? this.provider.wallet.publicKey;
     return this.connection.getBalance(pk, "confirmed");
@@ -313,8 +299,6 @@ export class MaxDexClient {
         );
       }
 
-      // Pre-flight simulation — catches insufficient lamports and bad
-      // instructions before the wallet is ever prompted.
       await this.simulateTransaction(tx);
 
       for (const s of extraSigners) tx.partialSign(s);
@@ -454,15 +438,8 @@ export class MaxDexClient {
         tokenProgram,
         mint: mintKeypair.publicKey,
         tokenInfo: getTokenInfoAddress(mintKeypair.publicKey),
-        treasury: getTreasuryAddress(mintKeypair.publicKey),
-        treasuryTokenAccount: getAssociatedTokenAddressSync(
-          mintKeypair.publicKey,
-          getTreasuryAddress(mintKeypair.publicKey),
-          true,
-          tokenProgram,
-          ASSOCIATED_TOKEN_PROGRAM_ID
-        ),
-        extraAccountMetas: getExtraAccountMetasAddress(mintKeypair.publicKey),
+        // authorityTokenAccount is auto-derived by Anchor from PDA seeds
+        // [authority, token_program, mint] under the ATA program.
         associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
       } as any)
@@ -879,9 +856,21 @@ export class MaxDexClient {
       else metas.set(key, { pubkey, isSigner: false, isWritable });
     };
     for (const mint of hookedMints) {
-      add(getExtraAccountMetasAddress(mint), false);
-      add(getSellWindowAddress(mint, user), true);
-      add(getSellWindowAddress(mint, poolAuthority), true);
+      add(SEED_EXTRA_ACCOUNT_METAS, false);
+      add(
+        PublicKey.findProgramAddressSync(
+          [Buffer.from("extra-account-metas"), mint.toBuffer()],
+          DEX_PROGRAM_ID
+        )[0],
+        false
+      );
+      add(
+        PublicKey.findProgramAddressSync(
+          [Buffer.from("extra-account-metas"), poolAuthority.toBuffer()],
+          DEX_PROGRAM_ID
+        )[0],
+        false
+      );
     }
     add(poolAuthority, false);
     add(SystemProgram.programId, false);
@@ -893,7 +882,7 @@ export class MaxDexClient {
     const tokenProgram = await this.getTokenProgramId(mint);
     const treasuryAta = getAssociatedTokenAddressSync(
       mint,
-      getTreasuryAddress(mint),
+      PublicKey.findProgramAddressSync([Buffer.from("treasury"), mint.toBuffer()], DEX_PROGRAM_ID)[0],
       true,
       tokenProgram,
       ASSOCIATED_TOKEN_PROGRAM_ID
@@ -911,7 +900,10 @@ export class MaxDexClient {
     user: PublicKey,
     remainingAccounts: AccountMeta[]
   ): Promise<TransactionInstruction> {
-    const treasury = getTreasuryAddress(mint);
+    const treasury = PublicKey.findProgramAddressSync(
+      [Buffer.from("treasury"), mint.toBuffer()],
+      DEX_PROGRAM_ID
+    )[0];
     const tokenProgram = await this.getTokenProgramId(mint);
     return this.program.methods
       .seedPoolFromTreasury(
@@ -940,9 +932,13 @@ export class MaxDexClient {
 
   /**
    * Creates a pool and seeds it with liquidity.
-   * Pre-checks the wallet SOL balance against the requested SOL liquidity
-   * plus a fee/rent buffer BEFORE building any instructions, so the user
-   * never sees a wallet prompt for an impossible transfer.
+   *
+   * NOTE: `nonSolProgram` is resolved from the ACTUAL `nonSolMint` against the
+   * sorted `mintA`/`mintB`, not from `isSolA`/`isSolB`. The sorted
+   * `tokenProgramA`/`tokenProgramB` correspond to the sorted mint order, so
+   * matching them against the unsorted booleans produces the wrong token
+   * program for the non-SOL token and the ATA instruction fails with
+   * IncorrectProgramId.
    */
   async createPoolWithLiquidity(
     tokenA: PublicKey,
@@ -1014,9 +1010,12 @@ export class MaxDexClient {
       instructions.push(...wrapIxs);
     }
 
-    // Ensure the user's ATA for the non-SOL token exists before addLiquidity.
+    // ---- Ensure the user's ATA for the non-SOL token exists ----
+    // Resolve nonSolProgram from the actual nonSolMint against the sorted
+    // mintA/mintB — NOT from isSolA/isSolB against tokenProgramA/B.
     const nonSolMint = isSolA ? tokenB : tokenA;
-    const nonSolProgram = isSolA ? tokenProgramB : tokenProgramA;
+    const nonSolProgram = nonSolMint.equals(mintA) ? tokenProgramA : tokenProgramB;
+
     const userNonSolAta = getAssociatedTokenAddressSync(
       nonSolMint,
       userPublicKey,
@@ -1131,7 +1130,7 @@ export class MaxDexClient {
     };
   }
 
-  // ---- addLiquidity (separate, for existing pools) ----
+  // ---- addLiquidity ----
 
   async addLiquidity(
     pool: PublicKey,
