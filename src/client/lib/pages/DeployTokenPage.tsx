@@ -673,15 +673,18 @@ const DeployTokenPage: React.FC = () => {
   return (
     <div className="deploy-token-full-width">
       {/* Full-screen loader overlay while deploying */}
-      {isBusy && (
-        <div className="deploy-loader-overlay" role="status" aria-live="polite">
-          <div className="deploy-loader-card">
-            <div className="deploy-spinner" />
-            <div className="deploy-loader-step">{STEP_LABELS[step]}</div>
-            <div className="deploy-loader-message">{status}</div>
-          </div>
-        </div>
-      )}
+     {isBusy && (
+  <div
+    className="deploy-loader-overlay"
+    role="status"
+    aria-live="polite"
+    style={{ pointerEvents: 'none', zIndex: 900 }}
+  >
+    <div className="deploy-loader-card">
+      ...
+    </div>
+  </div>
+)}
 
       <div className="main-card">
         <div className="two-columns-container">
