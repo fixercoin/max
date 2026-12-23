@@ -76,12 +76,10 @@ const SwapRouterPage: React.FC = () => {
     setStatus('');
 
     try {
-      if (!isSell) {
-        setStatus('Wrapping SOL to wSOL...');
-        await dexClient.wrapSol(amountInRaw);
-      }
-
-      const balanceIn = await dexClient.getTokenBalance(tokenIn, userPubkey);
+      // swap() wraps SOL in the same transaction; check native lamports for buys.
+      const balanceIn = isSell
+        ? await dexClient.getTokenBalance(tokenIn, userPubkey)
+        : await dexClient.getConnection().getBalance(userPubkey, 'confirmed');
       if (balanceIn < amountInRaw) {
         const d = isSell ? tokenDecimals : 9;
         setStatus(

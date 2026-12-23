@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Connection, PublicKey } from '@solana/web3.js';
 
-type Tab = 'chart' | 'holder' | 'trades' | 'info';
+type Tab = 'chart' | 'swap' | 'holder' | 'trades' | 'info';
 
 type Props = {
   token: any;
@@ -61,7 +61,7 @@ const TokenSwap: React.FC<Props> = ({ token, rpcEndpoint, price, change, high, l
           </div>
         </div>
         <div className="mobile-tabs" role="tablist" aria-label="Token details">
-          {(['chart', 'holder', 'trades', 'info'] as const).map((item) => (
+          {(['chart', 'swap', 'holder', 'trades', 'info'] as const).map((item) => (
             <button key={item} type="button" role="tab" aria-selected={tab === item} className={`mobile-tab ${tab === item ? 'active' : ''}`} onClick={() => setTab(item)}>{item.toUpperCase()}</button>
           ))}
         </div>
@@ -71,6 +71,7 @@ const TokenSwap: React.FC<Props> = ({ token, rpcEndpoint, price, change, high, l
           ) : (
             <div className="mobile-chart-unavailable">Birdeye charts are unavailable for Solana {token.network || 'devnet'} tokens.</div>
           ))}
+          {tab === 'swap' && swapPanel}
           {tab === 'holder' && (
             <div className="mobile-holders">
               <div className="mobile-panel-title">TOKEN HOLDERS {holdersStatus === 'ready' && `(${holders.length})`}</div>
@@ -93,7 +94,6 @@ const TokenSwap: React.FC<Props> = ({ token, rpcEndpoint, price, change, high, l
           )}
         </div>
       </div>
-      {swapPanel}
       {bondingPanel}
     </div>
   );

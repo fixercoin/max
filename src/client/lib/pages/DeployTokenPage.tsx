@@ -188,21 +188,13 @@ const DeployTokenPage: React.FC = () => {
         setDexClient(client);
       }
 
-      setStatus('DEPLOYING TOKEN VIA MAX DEX PROGRAM...');
       const initialSupply = Math.floor(supplyNum * Math.pow(10, decimalsNum));
-      setStatus('WAITING FOR WALLET SIGNATURE (MINT)...');
-      const mintAddress = await client.deployToken(tokenName, tokenSymbol, decimalsNum, initialSupply);
+      setStatus('WAITING FOR WALLET SIGNATURE (TOKEN AND METADATA)...');
+      const { mint: mintAddress, signature: metadataSig } = await client.deployToken(
+        tokenName, tokenSymbol, decimalsNum, initialSupply, metadataUri, selectedNetwork
+      );
       const mintStr = mintAddress.toString();
       const tokenInfoStr = client.getTokenInfoAddress(mintAddress).toString();
-
-      setStatus('ATTACHING METADATA...');
-      const metadataSig = await client.attachMetadata(
-        mintAddress,
-        tokenName,
-        tokenSymbol,
-        metadataUri,
-        selectedNetwork
-      );
 
       setStatus('CREATING POOL WITH INITIAL LIQUIDITY...');
       const rawTokenLiquidity = Math.floor(initTokenAmt * Math.pow(10, decimalsNum));
